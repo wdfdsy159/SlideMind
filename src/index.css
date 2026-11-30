@@ -1,0 +1,258 @@
+/* Tailwind CSS v4 入口(通过 @tailwindcss/vite 插件编译,无需 tailwind.config.js) */
+@import "tailwindcss";
+
+/* Typography 排版插件:AI 侧边栏 markdown(prose)使用 */
+@plugin "@tailwindcss/typography";
+
+/* 明暗主题:手动切换采用 class 策略(<html> 加 .dark 类) */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ===== 全局基础样式与触控体验 ===== */
+:root {
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  /* 禁用浏览器下拉刷新与橡皮筋滚动,避免与 PDF 手势冲突 */
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-family:
+    'Inter',
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    'PingFang SC',
+    'Noto Sans SC',
+    'Microsoft YaHei',
+    sans-serif;
+  background-color: #f8f9fb;
+  color: #0f172a;
+}
+
+.dark body {
+  background-color: #0b0d12;
+  color: #f1f5f9;
+}
+
+/* 隐藏原生滚动条(保留触控与滚轮丝滑滚动,界面更纯粹) */
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* ===== 丝滑过渡动画原语 ===== */
+@keyframes sm-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sm-modal-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes sm-float-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sm-toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sm-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.sm-backdrop-enter {
+  animation: sm-fade-in 180ms var(--ease-out-expo) both;
+}
+
+.sm-float-enter {
+  animation: sm-float-up 260ms var(--ease-spring) both;
+}
+
+.sm-toast-enter {
+  animation: sm-toast-in 220ms var(--ease-out-expo) both;
+}
+
+@keyframes sm-tab-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 5px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.sm-tab-enter {
+  animation: sm-tab-in 200ms var(--ease-spring) both;
+}
+
+/* 书库卡片屏外渲染隔离:降低大书库滚动与首次加载布局/绘制开销 */
+.sm-card-contain {
+  content-visibility: auto;
+  contain-intrinsic-size: 200px 235px;
+}
+
+.sm-shimmer {
+  background: linear-gradient(
+    90deg,
+    rgba(148, 163, 184, 0.08) 25%,
+    rgba(148, 163, 184, 0.2) 50%,
+    rgba(148, 163, 184, 0.08) 75%
+  );
+  background-size: 200% 100%;
+  animation: sm-shimmer 1.8s ease-in-out infinite;
+}
+
+/* 按钮微触觉反馈 */
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+/* ===== AI Markdown 精致杂志风排版 ===== */
+.slidemind-md {
+  line-height: 1.72;
+  letter-spacing: -0.005em;
+}
+
+.slidemind-md :where(h1, h2, h3) {
+  letter-spacing: -0.02em;
+}
+
+.slidemind-md :where(h2) {
+  margin-top: 1.35em;
+  margin-bottom: 0.55em;
+  padding-bottom: 0.35em;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+  font-size: 1.02rem;
+}
+
+.slidemind-md :where(h2):first-child {
+  margin-top: 0.2em;
+}
+
+.slidemind-md .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 8px 2px;
+  margin: 0.75em 0;
+}
+
+/* 修复 Tailwind v4 Preflight(box-sizing: border-box / border: 0) 与 prose 行高导致的 KaTeX 分数线与分母重叠 */
+.slidemind-md .katex {
+  font-size: 1.06em;
+  line-height: 1.2 !important;
+  text-indent: 0;
+  box-sizing: content-box;
+}
+
+.slidemind-md .katex *,
+.slidemind-md .katex *::before,
+.slidemind-md .katex *::after {
+  box-sizing: content-box;
+}
+
+.slidemind-md .katex .mfrac .frac-line {
+  border-bottom-style: solid !important;
+  border-bottom-width: max(1px, 0.045em) !important;
+  min-height: 0;
+}
+
+.slidemind-md .katex .mfrac > span > span {
+  line-height: 1.15;
+}
+
+.slidemind-md :where(code):not(:where(pre *, [class~="not-prose"] *)) {
+  background-color: rgba(148, 163, 184, 0.16);
+  padding: 0.15em 0.4em;
+  border-radius: 6px;
+  font-weight: 500;
+  font-size: 0.86em;
+}
+
+.slidemind-md :where(code):not(:where(pre *, [class~="not-prose"] *))::before,
+.slidemind-md :where(code):not(:where(pre *, [class~="not-prose"] *))::after {
+  content: none;
+}
+
+.dark .slidemind-md :where(code):not(:where(pre *, [class~="not-prose"] *)) {
+  background-color: rgba(148, 163, 184, 0.16);
+  color: rgb(226 232 240);
+}
+
+.dark .slidemind-md :where(pre):not(:where([class~="not-prose"] *)) {
+  background-color: #0d1017;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.slidemind-md :where(table) {
+  font-size: 0.84rem;
+}
+
+/* docx-preview 原生 OOXML 纸张舞台美化(透明外框、清晰 A4 纸张阴影与中文字体回退) */
+.slidemind-docx-stage .slidemind-docx-ooxml-wrapper {
+  background: transparent !important;
+  padding: 0 !important;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+}
+
+.slidemind-docx-stage section.slidemind-docx-ooxml {
+  box-shadow: 0 10px 36px -6px rgba(15, 23, 42, 0.12), 0 2px 6px -1px rgba(15, 23, 42, 0.05) !important;
+  border-radius: 3px;
+  margin-bottom: 0 !important;
+  background: #ffffff !important;
+}
+
+.dark .slidemind-docx-stage section.slidemind-docx-ooxml {
+  box-shadow: 0 16px 48px -8px rgba(0, 0, 0, 0.65) !important;
+}

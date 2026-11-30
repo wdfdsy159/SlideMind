@@ -1,0 +1,34 @@
+# 依赖
+node_modules/
+
+# 构建产物
+dist/
+dist-ssr/
+*.tsbuildinfo
+
+# 本地环境变量
+.env
+.env.*
+*.local
+
+# 编辑器
+.vscode/
+.idea/
+
+# 系统文件
+.DS_Store
+Thumbs.db
+
+# 日志
+logs/
+npm-debug.log*
+
+# Capacitor(阶段 5)android 工程内的构建输出(工程本身保留提交)
+android/app/build/
+android/.gradle/
+android/local.properties
+android/capacitor-cordova-android-plugins/
+
+# 签名密钥严禁入库
+*.keystore
+*.jks

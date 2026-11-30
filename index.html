@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📘</text></svg>"
+    />
+    <!--
+      viewport 配置(安卓平板关键):
+      - viewport-fit=cover:适配异形屏安全区
+      - user-scalable=no:禁用浏览器双击缩放,PDF 缩放由应用内手势(阶段 3/4)自行实现,避免手势冲突
+    -->
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#f8f9fb" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b0d12" media="(prefers-color-scheme: dark)" />
+    <title>SlideMind</title>
+    <script>
+      // 主题防闪烁:渲染前按本地偏好给 <html> 加 dark 类(切换逻辑见 hooks/useTheme.ts)
+      try {
+        var saved = localStorage.getItem('slidemind.theme');
+        var dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+        if (dark) document.documentElement.classList.add('dark');
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
