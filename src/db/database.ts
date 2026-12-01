@@ -6,6 +6,7 @@ import type {
   MessageRecord,
   PdfBlobRecord,
   PageTextRecord,
+  SnapshotRecord,
   ThumbnailRecord,
 } from '../types/database';
 
@@ -28,6 +29,8 @@ export class SlideMindDB extends Dexie {
   blobs!: Table<PdfBlobRecord, string>;
   /** 封面缩略图 */
   thumbnails!: Table<ThumbnailRecord, string>;
+  /** 退出阅读器时的当前页快照 */
+  snapshots!: Table<SnapshotRecord, string>;
   /** 逐页提取文本(阶段 3 生成) */
   pageTexts!: Table<PageTextRecord, [string, number]>;
   /** 全本 AI 分析结果 */
@@ -56,6 +59,16 @@ export class SlideMindDB extends Dexie {
       folders: 'id, name, createdAt',
       blobs: 'docId',
       thumbnails: 'docId',
+      pageTexts: '[docId+page], docId',
+      analyses: 'docId',
+      messages: '++id, docId, [docId+sessionId], createdAt',
+    });
+    this.version(3).stores({
+      documents: 'id, name, addedAt, analysisStatus, folderId',
+      folders: 'id, name, createdAt',
+      blobs: 'docId',
+      thumbnails: 'docId',
+      snapshots: 'docId',
       pageTexts: '[docId+page], docId',
       analyses: 'docId',
       messages: '++id, docId, [docId+sessionId], createdAt',

@@ -12,7 +12,11 @@ import type {
   MessageRecord,
   PdfBlobRecord,
   PageTextRecord,
+  SnapshotRecord,
 } from '../types/database';
+
+/** 内存级当前页快照热缓存:保证点卡片进阅读器的首帧 0ms 同步拿到快照,无异步闪烁 */
+const snapshotMemoryCache = new Map<string, SnapshotRecord>();
 
 /** 单页文本少于该字数即视为"疑似扫描/纯图页"(阶段 3 分析时需截图给多模态模型) */
 export const SHORT_TEXT_THRESHOLD = 30;
@@ -104,6 +108,45 @@ export async function listThumbnailsMap(): Promise<Map<string, string>> {
     map.set(item.docId, item.dataUrl);
   }
   return map;
+}
+
+/* ==================== 阅读器退出快照 ==================== */
+
+/** 空闲预热全部页面快照到内存缓存,确保冷启动后首次重进文档也能 0ms 同步渲染快照 */
+export async function prewarmPageSnapshots(): Promise<void> {
+  try {
+    const all = await db.snapshots.toArray();
+    for (const item of all) {
+      const existing = snapshotMemoryCache.get(item.docId);
+      if (!existing || existing.updatedAt <= item.updatedAt) {
+        snapshotMemoryCache.set(item.docId, item);
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+/** 同步读取内存中的页面快照(供 ReaderView 挂载首帧使用) */
+export function getCachedPageSnapshot(docId: string): SnapshotRecord | undefined {
+  return snapshotMemoryCache.get(docId);
+}
+
+/** 异步读取页面快照(内存未命中时回退查询 IndexedDB) */
+export async function getPageSnapshot(docId: string): Promise<SnapshotRecord | undefined> {
+  const cached = snapshotMemoryCache.get(docId);
+  if (cached) return cached;
+  const record = await db.snapshots.get(docId);
+  if (record) {
+    snapshotMemoryCache.set(docId, record);
+  }
+  return record;
+}
+
+/** 保存退出时的当前页快照(同步写入内存缓存 + 异步持久化至 IndexedDB) */
+export async function savePageSnapshot(record: SnapshotRecord): Promise<void> {
+  snapshotMemoryCache.set(record.docId, record);
+  await db.snapshots.put(record);
 }
 
 /* ==================== 分类夹管理 ==================== */
@@ -275,14 +318,24 @@ export function listMultiDocMessages(): Promise<MessageRecord[]> {
  * 事务保证"要么全删干净,要么整体回滚",不会出现半删状态。
  */
 export async function deleteDocumentCascade(docId: string): Promise<void> {
+  snapshotMemoryCache.delete(docId);
   await db.transaction(
     'rw',
-    [db.documents, db.blobs, db.thumbnails, db.pageTexts, db.analyses, db.messages],
+    [
+      db.documents,
+      db.blobs,
+      db.thumbnails,
+      db.snapshots,
+      db.pageTexts,
+      db.analyses,
+      db.messages,
+    ],
     async () => {
       await Promise.all([
         db.documents.delete(docId),
         db.blobs.delete(docId),
         db.thumbnails.delete(docId),
+        db.snapshots.delete(docId),
         // 一对多表:按 docId 二级索引范围删除
         db.pageTexts.where('docId').equals(docId).delete(),
         db.analyses.delete(docId),

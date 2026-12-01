@@ -29,11 +29,12 @@ export function installDebugBridge(): void {
           messages: [{ role: 'user', content: prompt }],
           onDelta: (d) => console.log('[delta]', d),
         }),
-      /** 验证级联删除彻底性:某文档在 6 张表中的残留计数 */
+      /** 验证级联删除彻底性:某文档在全部表中的残留计数 */
       countsFor: async (docId: string) => ({
         documents: (await db.documents.get(docId)) ? 1 : 0,
         blobs: (await db.blobs.get(docId)) ? 1 : 0,
         thumbnails: (await db.thumbnails.get(docId)) ? 1 : 0,
+        snapshots: (await db.snapshots.get(docId)) ? 1 : 0,
         pageTexts: await db.pageTexts.where('docId').equals(docId).count(),
         analyses: (await db.analyses.get(docId)) ? 1 : 0,
         messages: await db.messages.where('docId').equals(docId).count(),

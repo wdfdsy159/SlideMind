@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { MutableRefObject } from 'react';
 import { renderAsync } from 'docx-preview';
 import { IconAlert, IconX } from '../common/Icons';
-import { useZoomableViewport, type SmoothAnimState } from '../../hooks/useZoomableViewport';
+import { useZoomableViewport, type LiveResizeController } from '../../hooks/useZoomableViewport';
 import SelectionLayer, { type CropRectCss, type SelectionTool } from './SelectionLayer';
 import type { JumpRequest } from './PdfCanvas';
 
@@ -23,6 +23,7 @@ interface DocxViewerProps {
   paperInverted: boolean;
   tool: SelectionTool;
   scrollRef: MutableRefObject<HTMLDivElement | null>;
+  resizeControllerRef?: MutableRefObject<LiveResizeController | null>;
   outlineOpen: boolean;
   isWide: boolean;
   onPageChange: (page: number) => void;
@@ -32,10 +33,7 @@ interface DocxViewerProps {
   onInitialRestoreDone?: () => void;
   onCloseOutline: () => void;
   onSelectionComplete: (el: HTMLElement, rect: CropRectCss, extraCss?: string) => void;
-  onPinchPreview: (ratio: number | null) => void;
-  onPinchCommit: (ratio: number) => void;
-  previewScale?: number | null;
-  smoothAnim?: SmoothAnimState | null;
+  onPinchCommit: (nextScale: number) => void;
 }
 
 /**
@@ -147,6 +145,7 @@ export default function DocxViewer({
   paperInverted,
   tool,
   scrollRef,
+  resizeControllerRef,
   outlineOpen,
   isWide,
   onPageChange,
@@ -156,10 +155,7 @@ export default function DocxViewer({
   onInitialRestoreDone,
   onCloseOutline,
   onSelectionComplete,
-  onPinchPreview,
   onPinchCommit,
-  previewScale = null,
-  smoothAnim = null,
 }: DocxViewerProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const styleRef = useRef<HTMLDivElement>(null);
@@ -194,18 +190,17 @@ export default function DocxViewer({
   const scrollRafRef = useRef(0);
 
   const {
+    stageRef,
     captureViewportSnap: captureSnap,
     isPinchingOrAnimating,
-    touchHandlers,
-    stageStyle,
   } = useZoomableViewport({
     scrollRef,
     scale,
+    minScale: 0.4,
+    maxScale: 3,
     tool,
-    previewScale,
-    smoothAnim,
+    resizeControllerRef,
     programmaticScrollUntilRef,
-    onPinchPreview,
     onPinchCommit,
   });
 
@@ -463,7 +458,6 @@ export default function DocxViewer({
           scrollRef.current = el;
         }}
         onScroll={handleScroll}
-        {...touchHandlers}
         className={`h-full min-w-0 flex-1 overflow-auto overscroll-contain bg-[#eef0f4] transition-opacity duration-150 dark:bg-[#0b0d12] ${
           restored ? 'opacity-100' : 'opacity-0'
         }`}
@@ -473,8 +467,8 @@ export default function DocxViewer({
         }}
       >
         <div
+          ref={stageRef}
           className="relative flex min-h-full min-w-full w-max flex-col items-center px-5 py-6 pb-28"
-          style={stageStyle}
         >
           {renderError ? (
             <div className="my-auto flex flex-col items-center gap-3 rounded-2xl bg-white p-8 text-center shadow-sm dark:bg-[#151821]">

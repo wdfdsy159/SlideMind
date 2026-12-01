@@ -69,6 +69,24 @@ export interface ThumbnailRecord {
   dataUrl: string;
 }
 
+/** snapshots 表:退出阅读器时的当前页快照(进场 FLIP 期间先行顶上,落地后再异步打开 PDF) */
+export interface SnapshotRecord {
+  /** 主键,关联 documents.id */
+  docId: string;
+  /** 截图对应的页码(从 1 开始) */
+  page: number;
+  /** 480px 宽、JPEG 0.8 编码的 Base64 dataURL */
+  dataUrl: string;
+  /** 页面 scale=1 基准宽度(用于进场占位精确还原适配尺寸) */
+  baseWidth: number;
+  /** 页面 scale=1 基准高度 */
+  baseHeight: number;
+  /** 文档总页数(用于首帧精确对齐页面滚动偏移) */
+  totalPages?: number;
+  /** 更新时间戳(ms) */
+  updatedAt: number;
+}
+
 /** pageTexts 表:逐页提取的纯文本(阶段 3 生成,与 documents 一对多) */
 export interface PageTextRecord {
   /** 复合主键 [docId+page] 的一部分 */

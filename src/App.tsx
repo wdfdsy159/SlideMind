@@ -16,6 +16,7 @@ import {
 import { isApiConfigComplete, loadApiConfig } from './lib/api/config';
 import { isDocxFile } from './lib/docx/isDocx';
 import { dispatchBackStack } from './lib/backStack';
+import { prewarmPageSnapshots } from './db/documentRepo';
 import { useTheme } from './hooks/useTheme';
 import { useAnimatedPresence } from './hooks/useAnimatedPresence';
 
@@ -75,8 +76,9 @@ export default function App() {
 
   const dragOverlayAnim = useAnimatedPresence(draggingOver, 180);
 
-  // 首屏书库稳定后在浏览器空闲时预加载阅读器代码分包,兼顾秒开书库与秒进文档
+  // 首屏书库稳定后在浏览器空闲时预加载阅读器代码分包与快照热缓存,兼顾秒开书库与秒进文档
   useEffect(() => {
+    void prewarmPageSnapshots();
     const win = window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
       cancelIdleCallback?: (id: number) => void;
@@ -507,6 +509,7 @@ export default function App() {
           >
             <ReaderView
               docId={openDocId}
+              canLoad={isReaderSettledOpen}
               apiConfigured={apiConfigured}
               onBack={handleCloseDoc}
               onOpenSettings={() => setSettingsOpen(true)}

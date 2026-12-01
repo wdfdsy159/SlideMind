@@ -742,18 +742,18 @@ export default function LibraryView({
         </>
       )}
 
-      {/* 底部多选悬浮胶囊栏(Portal 到 body,永远锚定在当前屏幕底部视口) */}
+      {/* 底部多选悬浮胶囊栏(Portal 到 body,随浅色/深色主题自适应蒙版毛玻璃质感) */}
       {bottomBarAnim.mounted &&
         createPortal(
           <div
             data-multiselect-keep="true"
-            className={`fixed bottom-6 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/15 bg-slate-900/94 p-1.5 pl-4 shadow-2xl backdrop-blur-xl transition-all duration-260 ease-[cubic-bezier(0.32,0.72,0,1)] will-change-transform dark:border-white/15 dark:bg-[#191d27]/95 ${
+            className={`fixed bottom-6 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/85 bg-white/72 p-1.5 pl-4 shadow-[0_12px_36px_-8px_rgba(15,23,42,0.14),0_2px_10px_rgba(15,23,42,0.05)] ring-1 ring-slate-900/[0.06] backdrop-blur-2xl backdrop-saturate-150 transition-all duration-260 ease-[cubic-bezier(0.32,0.72,0,1)] will-change-transform dark:border-white/[0.12] dark:bg-[#141822]/72 dark:shadow-[0_16px_42px_-8px_rgba(0,0,0,0.65)] dark:ring-black/40 ${
               bottomBarAnim.visible
                 ? 'translate-y-0 scale-100 opacity-100'
                 : 'pointer-events-none translate-y-5 scale-95 opacity-0'
             }`}
           >
-            <span className="whitespace-nowrap pr-1.5 text-xs font-medium text-slate-200">
+            <span className="whitespace-nowrap pr-1.5 text-xs font-medium text-slate-700 dark:text-slate-200">
               已选 {selectedIds.size} 份
             </span>
             <button
@@ -765,7 +765,7 @@ export default function LibraryView({
                   exitSelectionAfter: true,
                 })
               }
-              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-white/14 px-3.5 py-2 text-xs font-medium text-white transition-all hover:bg-white/22 active:scale-[0.97]"
+              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-slate-900/[0.06] px-3.5 py-2 text-xs font-medium text-slate-700 ring-1 ring-slate-900/[0.05] transition-all hover:bg-slate-900/[0.11] hover:text-slate-950 active:scale-[0.97] dark:bg-white/[0.08] dark:text-slate-200 dark:ring-white/[0.08] dark:hover:bg-white/[0.15] dark:hover:text-white"
             >
               <IconFolder size={14} />
               <span>移入分类夹</span>
@@ -773,7 +773,7 @@ export default function LibraryView({
             <button
               type="button"
               onClick={() => setTaskOpen(true)}
-              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-white px-4 py-2 text-xs font-semibold text-slate-950 transition-all hover:bg-slate-100 active:scale-[0.97]"
+              className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-slate-900/90 px-4 py-2 text-xs font-semibold text-white shadow-xs transition-all hover:bg-slate-900 active:scale-[0.97] dark:bg-white/92 dark:text-slate-950 dark:hover:bg-white"
             >
               <IconSparkles size={14} />
               <span>AI 任务</span>
@@ -781,7 +781,7 @@ export default function LibraryView({
             <button
               type="button"
               onClick={exitMultiSelect}
-              className="shrink-0 whitespace-nowrap rounded-full px-3 py-2 text-xs font-medium text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
+              className="shrink-0 whitespace-nowrap rounded-full px-3 py-2 text-xs font-medium text-slate-500 transition-colors hover:bg-slate-900/[0.06] hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/[0.08] dark:hover:text-white"
             >
               完成
             </button>

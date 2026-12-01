@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type { MutableRefObject } from 'react';
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
 import { IconAlert, IconRefresh } from '../common/Icons';
-import { useZoomableViewport, type SmoothAnimState } from '../../hooks/useZoomableViewport';
+import { useZoomableViewport, type LiveResizeController } from '../../hooks/useZoomableViewport';
 import SelectionLayer, { type CropRectCss, type SelectionTool } from './SelectionLayer';
 
 export interface JumpRequest {
@@ -25,16 +25,15 @@ interface PdfCanvasProps {
   paperInverted?: boolean;
   tool: SelectionTool;
   scrollRef: MutableRefObject<HTMLDivElement | null>;
+  resizeControllerRef?: MutableRefObject<LiveResizeController | null>;
   onPageChange: (page: number) => void;
   onPageBaseSize?: (baseWidth: number) => void;
   onScrollRatioChange?: (ratio: number) => void;
   onInitialRestoreDone?: () => void;
+  /** 首屏目标页实际绘制上屏后回调,用于平滑淡出进场快照 */
+  onCurrentPageRendered?: () => void;
   onSelectionComplete: (page: number, canvas: HTMLCanvasElement, rect: CropRectCss) => void;
-  onPinchPreview: (ratio: number | null) => void;
-  onPinchCommit: (ratio: number) => void;
-  previewScale?: number | null;
-  /** 与 AI 侧栏同步平滑缩放时的精确视觉参数(锁定当前视口中心,杜绝跳页与瞬移) */
-  smoothAnim?: SmoothAnimState | null;
+  onPinchCommit: (nextScale: number) => void;
 }
 
 interface PageBaseSize {
@@ -52,6 +51,7 @@ interface PdfPageItemProps {
   paperInverted: boolean;
   tool: SelectionTool;
   onPageMeasured: (pageNum: number, size: PageBaseSize) => void;
+  onPageRendered: (pageNum: number) => void;
   onSelectionComplete: (pageNum: number, canvas: HTMLCanvasElement, rect: CropRectCss) => void;
 }
 
@@ -70,6 +70,7 @@ const PdfPageItem = memo(function PdfPageItem({
   paperInverted,
   tool,
   onPageMeasured,
+  onPageRendered,
   onSelectionComplete,
 }: PdfPageItemProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -80,6 +81,8 @@ const PdfPageItem = memo(function PdfPageItem({
   isCurrentPageRef.current = isCurrentPage;
   const measuredCbRef = useRef(onPageMeasured);
   measuredCbRef.current = onPageMeasured;
+  const renderedCbRef = useRef(onPageRendered);
+  renderedCbRef.current = onPageRendered;
   const [renderError, setRenderError] = useState('');
   const [retrySeq, setRetrySeq] = useState(0);
 
@@ -201,9 +204,13 @@ const PdfPageItem = memo(function PdfPageItem({
             offscreen.height = 0;
           }
         }
+        if (!isStale()) {
+          renderedCbRef.current(pageNum);
+        }
       } catch (e) {
         if (!isStale() && (e as Error)?.name !== 'RenderingCancelledException') {
           setRenderError(e instanceof Error ? e.message : '页面渲染失败，请重试');
+          renderedCbRef.current(pageNum);
         }
       } finally {
         if (task && renderTaskRef.current === task) {
@@ -224,7 +231,7 @@ const PdfPageItem = memo(function PdfPageItem({
 
     const timer = window.setTimeout(() => {
       if (!isStale()) void render();
-    }, 45);
+    }, 90);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
@@ -305,24 +312,26 @@ export default function PdfCanvas({
   paperInverted = false,
   tool,
   scrollRef,
+  resizeControllerRef,
   onPageChange,
   onPageBaseSize,
   onScrollRatioChange,
   onInitialRestoreDone,
+  onCurrentPageRendered,
   onSelectionComplete,
-  onPinchPreview,
   onPinchCommit,
-  previewScale = null,
-  smoothAnim = null,
 }: PdfCanvasProps) {
   const [defaultBaseSize, setDefaultBaseSize] = useState<PageBaseSize>({ width: 612, height: 792 });
   const [pageSizes, setPageSizes] = useState<Record<number, PageBaseSize>>({});
   const [nearPages, setNearPages] = useState<Set<number>>(() => new Set([1, 2, 3]));
   const [restored, setRestored] = useState(false);
+  const [renderedPages, setRenderedPages] = useState<Set<number>>(() => new Set());
+  const [firstPaintDone, setFirstPaintDone] = useState(false);
 
   const slotRefs = useRef(new Map<number, HTMLDivElement>());
   const reportedSizeForRef = useRef<string | null>(null);
   const initialRestoredRef = useRef(false);
+  const firstPaintNotifiedRef = useRef(false);
   const pageBaseSizeCbRef = useRef(onPageBaseSize);
   pageBaseSizeCbRef.current = onPageBaseSize;
   const onPageChangeRef = useRef(onPageChange);
@@ -331,6 +340,8 @@ export default function PdfCanvas({
   onScrollRatioChangeRef.current = onScrollRatioChange;
   const onInitialRestoreDoneRef = useRef(onInitialRestoreDone);
   onInitialRestoreDoneRef.current = onInitialRestoreDone;
+  const onCurrentPageRenderedRef = useRef(onCurrentPageRendered);
+  onCurrentPageRenderedRef.current = onCurrentPageRendered;
   const pageNumberRef = useRef(pageNumber);
   pageNumberRef.current = pageNumber;
   const programmaticScrollUntilRef = useRef(0);
@@ -339,18 +350,17 @@ export default function PdfCanvas({
   totalPagesRef.current = totalPages;
 
   const {
+    stageRef,
     captureViewportSnap,
     isPinchingOrAnimating,
-    touchHandlers,
-    stageStyle,
   } = useZoomableViewport({
     scrollRef,
     scale,
+    minScale: 0.4,
+    maxScale: 4,
     tool,
-    previewScale,
-    smoothAnim,
+    resizeControllerRef,
     programmaticScrollUntilRef,
-    onPinchPreview,
     onPinchCommit,
   });
 
@@ -363,7 +373,10 @@ export default function PdfCanvas({
   useEffect(() => {
     let cancelled = false;
     initialRestoredRef.current = false;
+    firstPaintNotifiedRef.current = false;
     setRestored(false);
+    setFirstPaintDone(false);
+    setRenderedPages(new Set());
     setPageSizes({});
     setNearPages(new Set([1, 2, 3]));
     pdf
@@ -404,6 +417,24 @@ export default function PdfCanvas({
       return { ...prev, [pageNum]: size };
     });
   }, []);
+
+  const handlePageRendered = useCallback((pageNum: number) => {
+    setRenderedPages((prev) => {
+      if (prev.has(pageNum)) return prev;
+      const next = new Set(prev);
+      next.add(pageNum);
+      return next;
+    });
+  }, []);
+
+  // 首屏定位还原且当前目标页完成真实像素绘制后，标记首帧就绪并通知外层淡出快照
+  useEffect(() => {
+    if (!restored || firstPaintNotifiedRef.current) return;
+    if (!renderedPages.has(pageNumber)) return;
+    firstPaintNotifiedRef.current = true;
+    setFirstPaintDone(true);
+    onCurrentPageRenderedRef.current?.();
+  }, [restored, renderedPages, pageNumber]);
 
   // IntersectionObserver 维护接近视野的渲染窗口
   useEffect(() => {
@@ -546,9 +577,8 @@ export default function PdfCanvas({
         scrollRef.current = el;
       }}
       onScroll={handleScroll}
-      {...touchHandlers}
       className={`h-full w-full overflow-auto overscroll-contain bg-[#eef0f4] transition-opacity duration-150 dark:bg-[#0b0d12] ${
-        restored ? 'opacity-100' : 'opacity-0'
+        restored && firstPaintDone ? 'opacity-100' : 'opacity-0'
       }`}
       style={{
         WebkitOverflowScrolling: 'touch',
@@ -556,8 +586,8 @@ export default function PdfCanvas({
       }}
     >
       <div
+        ref={stageRef}
         className="relative flex min-h-full min-w-full w-max flex-col items-center gap-5 px-5 py-6 pb-28"
-        style={stageStyle}
       >
         {pages.map((p) => {
           const baseSize = pageSizes[p] ?? defaultBaseSize;
@@ -582,6 +612,7 @@ export default function PdfCanvas({
                 paperInverted={paperInverted}
                 tool={tool}
                 onPageMeasured={handlePageMeasured}
+                onPageRendered={handlePageRendered}
                 onSelectionComplete={onSelectionComplete}
               />
             </div>
