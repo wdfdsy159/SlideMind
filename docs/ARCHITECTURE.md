@@ -64,35 +64,42 @@ npm run preview   # 预览生产构建
 │   │   │   ├── importPdf.ts   ✅ 导入管线:页数+缩略图+三表事务落库(含批量串行)
 │   │   │   ├── extract.ts     ✅ 全本逐页文本提取(hasEOL 还原换行)+ [Page N] 上下文拼接(6 万字截断)
 │   │   │   └── crop.ts        ✅ Canvas 高分裁剪:CSS 坐标 × DPR 比例 → 物理像素 → JPEG(长边 ≤2000)
+│   │   ├── docx/
+│   │   │   ├── isDocx.ts      ✅ 零依赖 .docx 文件判定(防首屏入口静态打包 mammoth)
+│   │   │   └── docx.ts        ✅ Word (.docx) 纯文本提取、封面缩略图生成与导入管线
 │   │   ├── ai/
-│   │   │   ├── prompt.ts      ✅ 全本分析 + 圈选问答 system 提示词 + 多模态消息组装(截图成对追加)
+│   │   │   ├── analysisManager.ts ✅ 全局后台全本分析任务单例(解耦视图生命周期 + 删文档自动中止清理)
+│   │   │   ├── prompt.ts      ✅ 全本分析 + 圈选问答 system 提示词 + 多模态消息组装(历史图清理)
 │   │   │   └── multiDoc.ts    ✅ 多文档任务:上下文聚合(分析报告优先→原文兜底→加密占位)+ 指令消息组装
-│   │   ├── ai/
-│   │   │   └── prompt.ts      ✅ 全本分析 + 圈选问答 system 提示词 + 多模态消息组装(截图成对追加)
+│   │   ├── backStack.ts       ✅ 安卓物理返回键 LIFO 拦截栈(统一覆盖所有 Modal 与 SVG 灯箱)
+│   │   ├── streamThrottle.ts  ✅ 流式 AI 输出 60ms UI 渲染节流工具
+│   │   ├── markdown.ts        ✅ 数学公式定界符预处理 + 推理模型 <think> 块拆分与剥离
 │   │   ├── format.ts          ✅ 文件大小/时间格式化
 │   │   └── debugBridge.ts     ✅ 【仅 DEV】window.__slidemind 调试桥(见 §9)
 │   ├── components/
 │   │   ├── common/Icons.tsx              ✅ 统一 1.75px 线性矢量 SVG 图标集(零系统 Emoji)
-│   │   ├── common/ConfirmDialog.tsx      ✅ 通用二次确认弹窗(Portal 视口居中 + 流体进出场)
-│   │   ├── common/PasswordDialog.tsx     ✅ PDF 密码输入弹窗(Portal 视口居中 + resetKey 自动重聚焦)
-│   │   ├── settings/SettingsModal.tsx    ✅ 统一设置弹窗(Portal 居中:模型与接口 + 自定义全本解读提示词与模板)
-│   │   ├── library/LibraryView.tsx       ✅ 文档库(分类夹筛选/长按进多选+点击空白退出/零跳边 FLIP 避让拖拽/单事务批量缩略图/Portal 多选浮栏)
-│   │   ├── library/FolderPickerDialog.tsx ✅ 分类夹新建、重命名、安全解散与批量移入弹窗(Portal 视口居中)
+│   │   ├── common/Modal.tsx              ✅ 统一 Portal 视口居中弹窗底座(动效/Escape/防误关/返回键栈)
+│   │   ├── common/ConfirmDialog.tsx      ✅ 通用二次确认弹窗(基于 Modal)
+│   │   ├── common/PasswordDialog.tsx     ✅ PDF 密码解锁弹窗(基于 Modal,支持「记住密码」可选项)
+│   │   ├── settings/SettingsModal.tsx    ✅ 统一设置弹窗(基于 Modal:模型与接口 + 自定义全本解读提示词与模板)
+│   │   ├── library/LibraryView.tsx       ✅ 文档库(分类夹筛选/长按进多选+点击空白退出/零重渲染 FLIP 拖拽/Portal 多选浮栏)
+│   │   ├── library/FolderPickerDialog.tsx ✅ 分类夹新建、重命名、安全解散与批量移入弹窗(基于 Modal)
 │   │   ├── library/DocumentCard.tsx      ✅ 画册式卡片(memo/async 解码/拖拽手柄/回传 DOMRect 驱动卡片放大转场)
-│   │   ├── library/MultiDocTaskDialog.tsx ✅ 多文档 AI 任务对话框(懒加载 + Portal + AbortSignal 即时停止)
-│   │   ├── reader/PdfCanvas.tsx          ✅ 连续上下滚动虚拟化画布(首帧前静默续读零残影/scaleReady/首帧直绘/离屏双缓冲/useSystemFonts)
-│   │   ├── reader/DocxViewer.tsx         ✅ Word (.docx) docx-preview 原生 OOXML 高保真阅读 + 智能多级目录大纲 + 滚动页码同步 + 断点续读
+│   │   ├── library/MultiDocTaskDialog.tsx ✅ 多文档 AI 任务对话框(懒加载 + Modal + 60ms 节流 + AbortSignal)
+│   │   ├── reader/PdfCanvas.tsx          ✅ 连续上下滚动虚拟化画布(首帧前静默续读/renderSeqRef 守卫/二分定位/离屏双缓冲)
+│   │   ├── reader/DocxViewer.tsx         ✅ Word (.docx) docx-preview 原生 OOXML 渲染 + 读写分离标题提取 + 缩放裁剪还原
 │   │   ├── reader/PageThumbnailSidebar.tsx ✅ 左侧 PPT 缩略图导航侧栏(懒加载)
 │   │   ├── reader/ReaderToolbar.tsx      ✅ 毛玻璃胶囊顶栏 + 1.5px 进度线 + 柔和阶调激活态 + 统一设置入口
-│   │   ├── reader/ReaderView.tsx         ✅ 分栏阅读器(>=768px 留白浮卡左右分栏 + 50%原点同步跟随缩放 + 全格式精确断点续读)
+│   │   ├── reader/ReaderView.tsx         ✅ 分栏阅读器(>=768px 留白浮卡左右分栏 + 50%原点同步跟随缩放 + 全格式断点续读)
 │   │   ├── reader/SelectionLayer.tsx     ✅ 圈选交互层(框选/真实多边形套索/20px 防误触/防手掌误结束)
 │   │   ├── reader/FloatingToolbar.tsx    ✅ 底部悬浮工具栏(浏览/框选/套索,带 Sliding Pill 滑块动效)
 │   │   ├── ai/AiSidebar.tsx              ✅ AI 侧边栏(顶部滑动分段器,内部双 Tab 常驻过渡不断流)
 │   │   ├── ai/AnalysisTab.tsx            ✅ 全本解读 UI(自主触发 + 后台静默解析 + 速度/Token 统计 + 思考过程折叠)
 │   │   ├── ai/SelectionTab.tsx           ✅ 圈选问答(多轮纯文本上下文防图片爆炸 + 免圈选直问 + 跳页徽标)
-│   │   └── ai/Markdown.tsx               ✅ react-markdown + gfm + math + katex + SVG 图形预览与 Portal 全屏灯箱
+│   │   └── ai/Markdown.tsx               ✅ react-markdown + gfm + math + katex + 严格白名单 SVG 预览与全屏灯箱
 │   └── hooks/
 │       ├── useAnimatedPresence.ts        ✅ 通用纯 GPU 进出场挂载动画 Hook
+│       ├── useZoomableViewport.ts        ✅ PDF/Word 共用双指捏合预览与焦点缩放锚定 Hook
 │       ├── useSmartAutoScroll.ts         ✅ 流式输出智能防抢滚动条 Hook
 │       ├── useFullBookAnalysis.ts        ✅ 绑定全局后台 analysisManager 单例的 React 订阅 Hook
 │       ├── useMediaQuery.ts              ✅ 响应式媒体查询
@@ -223,13 +230,10 @@ npm run preview   # 预览生产构建
   npx cap sync android   # 同步 dist + 插件到 android 工程(已封装:见 package.json)
   npx cap open android   # 用 Android Studio 打开并构建 APK
   ```
-- **APK 构建(需在装有 Android Studio 的机器执行;当前开发机无 SDK/Studio)**:
-  1. 安装 Android Studio(自带匹配的 JDK,无需手动装 JDK 17+);
-  2. `npx cap open android` → Build → Build APK(s)(debug);
-  3. 或命令行:`cd android && ./gradlew assembleDebug` → 产物 `android/app/build/outputs/apk/debug/app-debug.apk`;
-  4. 签名发布包:Build → Generate Signed Bundle/APK(建 keystore 后走 `assembleRelease`)。
-- **环境注意**:开发机现有 JDK 25 与 AGP 兼容性未验证,命令行构建建议使用 Android Studio 内嵌 JDK 或 JDK 17/21;Android SDK 需 Platform 34+。
-- **真机安装**:`adb install app-debug.apk` 或直接拷贝 APK 到平板点击安装(允许未知来源)。
+- **云端与本地 APK 构建**：
+  1. **GitHub Actions 自动构建与发布**（`.github/workflows/build-android.yml`）：推送 `main` 自动构建 APK Artifact，推送 `v*` 标签自动发布 GitHub Release；通过 GitHub Secrets（`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`）安全注入固定签名证书，且 `versionCode` 绑定 `GITHUB_RUN_NUMBER` 单调递增，保证每次升级无损覆盖安装（未配置 Secrets 时自动回退 Debug 签名）；
+  2. **本地构建**：使用 Android Studio 打开 `android/` 或运行 `cd android && ./gradlew assembleDebug`（推荐 JDK 17/21 与 Android SDK Platform 34+）。
+- **真机安装**：`adb install SlideMind-x.y.z.apk` 或直接拷贝 APK 到平板点击安装（允许未知来源）。
 
 ## 7. 关键技术决策记录
 
@@ -255,7 +259,7 @@ npm run preview   # 预览生产构建
 | AI 流**永不因 UI 切换中断**(4.6) | 分析编排挂 ReaderView;侧栏单实例常挂载,折叠/旋转(isWide 变化)与 Tab 切换全部用 CSS hidden,组件零卸载;竖屏也能触发自动分析 |
 | pdf 实例**统一 pdfInstanceRef 追踪**(4.6) | 首开与密码重试两种路径产生的 PDFDocumentProxy 都登记到同一 ref,替换/卸载统一 `loadingTask.destroy()`,修复密码重开路径的 Worker 内存泄漏 |
 | 调试桥**动态导入**(4.6) | `if (import.meta.env.DEV) import('./lib/debugBridge')` —— 调试桥顶层依赖 pdfjs worker(全局副作用),静态导入阻碍生产 tree-shake |
-| 加密 PDF 密码**随文档落库(明文)** | 仅存本机 IndexedDB(`documents.password`,非索引字段不加 schema 版本),重新打开免输;介意隐私可不填,每次手动输入。`openPdfFromBlob` 捕获 `PasswordException`(code 1=需密码,2=密码错误)抛 `PdfPasswordError` |
+| 加密 PDF 密码**按需记忆(可选)** | 解锁弹窗默认仅当次会话生效，勾选「记住密码（仅存本机）」后才写入本机 IndexedDB(`documents.password`)以便下次免输。`openPdfFromBlob` 捕获 `PasswordException`(code 1=需密码,2=密码错误)抛 `PdfPasswordError` |
 | 多文档上下文**分析报告优先** | 每份文档优先用缓存的分析报告(≤8000 字,信息密度高),否则提取原文(≤12000 字);总量 6 万截断;加密无密码文档占位不中断 |
 | 明暗主题**class 策略 + 系统默认** | Tailwind v4 `@custom-variant dark` 绑定 `<html>.dark`;首次跟随系统,手动切换后持久化 `slidemind.theme`;index.html 内联脚本防闪烁;AI markdown 用 `dark:prose-invert` |
 | 多文档任务落库 `docId=''`、`kind='multi'` | 跨文档回答不属于任何单一文档,级联删除时不误删;历史在任务对话框内还原 |
