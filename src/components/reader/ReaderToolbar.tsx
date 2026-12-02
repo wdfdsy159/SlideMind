@@ -35,6 +35,7 @@ interface ReaderToolbarProps {
   onToggleTheme: () => void;
   onOpenSettings: () => void;
   onToggleSidebar: () => void;
+  headerLeftClipRef?: RefObject<HTMLDivElement>;
   headerBgRef?: RefObject<HTMLDivElement>;
   centerGroupRef?: RefObject<HTMLDivElement>;
   rightGroupRef?: RefObject<HTMLDivElement>;
@@ -61,6 +62,7 @@ export default function ReaderToolbar({
   onToggleTheme,
   onOpenSettings,
   onToggleSidebar,
+  headerLeftClipRef,
   headerBgRef,
   centerGroupRef,
   rightGroupRef,
@@ -84,39 +86,56 @@ export default function ReaderToolbar({
   return (
     <header
       style={{ height: 'calc(3.25rem + var(--safe-top))' }}
-      className="relative z-20 flex shrink-0 items-center justify-between gap-2 overflow-hidden px-3 pr-2.5 pt-[var(--safe-top)]"
+      className="relative z-20 flex shrink-0 items-center justify-between gap-2 overflow-hidden px-2.5 pt-[var(--safe-top)]"
     >
       {/*
-        独立 GPU 毛玻璃背景层(左侧留出 480px 出血余量):
-        - AI 助读收起时紧贴窗口右上角呈直角(0px);
-        - AI 助读展开时随侧栏同步左移，右侧边角从直角丝滑过渡为包裹「AI 助读」胶囊的 26px 同心圆弧。
+        左侧圆弧裁剪壳 + 独立 GPU 毛玻璃背景层(左侧留出 480px 出血余量):
+        - AI 助读收起时左右两侧均紧贴窗口呈直角(0px);
+        - AI 助读展开时右侧随侧栏同步左移、左右两端同步从直角丝滑过渡为 26px 对称同心圆弧。
       */}
       <div
-        ref={headerBgRef}
+        ref={headerLeftClipRef}
         aria-hidden="true"
         style={{
-          left: -480,
-          right: arcActive ? 2 : 0,
+          left: arcActive ? 2 : 0,
+          right: 0,
           top: 0,
           bottom: 0,
-          borderTopRightRadius: arcActive ? '26px' : '0px',
-          borderBottomRightRadius: arcActive ? '26px' : '0px',
+          borderTopLeftRadius: arcActive ? '26px' : '0px',
+          borderBottomLeftRadius: arcActive ? '26px' : '0px',
         }}
-        className={`pointer-events-none absolute -z-10 border-b border-slate-200/80 bg-white/85 backdrop-blur-xl transition-[border-radius,border-color] duration-320 ease-[cubic-bezier(0.32,0.72,0,1)] dark:border-white/[0.07] dark:bg-[#11141c]/85 ${
+        className={`pointer-events-none absolute -z-10 overflow-hidden transition-[border-radius,border-color] duration-320 ease-[cubic-bezier(0.32,0.72,0,1)] ${
           arcActive
-            ? 'border-r shadow-[2px_2px_12px_-4px_rgba(15,23,42,0.08)] dark:shadow-[2px_2px_16px_-4px_rgba(0,0,0,0.45)]'
-            : 'border-r border-r-transparent'
+            ? 'border-l border-slate-200/80 dark:border-white/[0.07]'
+            : 'border-l border-l-transparent'
         }`}
       >
-        {/* 底部极细阅读进度线(对齐可视左起点 480px) */}
         <div
-          style={{ left: 480 }}
-          className="pointer-events-none absolute right-0 bottom-0 h-[1.5px] overflow-hidden bg-transparent"
+          ref={headerBgRef}
+          style={{
+            left: -480,
+            right: arcActive ? 2 : 0,
+            top: 0,
+            bottom: 0,
+            borderTopRightRadius: arcActive ? '26px' : '0px',
+            borderBottomRightRadius: arcActive ? '26px' : '0px',
+          }}
+          className={`pointer-events-none absolute border-b border-slate-200/80 bg-white/85 backdrop-blur-xl transition-[border-radius,border-color] duration-320 ease-[cubic-bezier(0.32,0.72,0,1)] dark:border-white/[0.07] dark:bg-[#11141c]/85 ${
+            arcActive
+              ? 'border-r shadow-[2px_2px_12px_-4px_rgba(15,23,42,0.08)] dark:shadow-[2px_2px_16px_-4px_rgba(0,0,0,0.45)]'
+              : 'border-r border-r-transparent'
+          }`}
         >
+          {/* 底部极细阅读进度线(对齐可视左起点 480px) */}
           <div
-            className="h-full bg-slate-900/35 transition-[width] duration-300 ease-out dark:bg-white/35"
-            style={{ width: `${progressPct}%` }}
-          />
+            style={{ left: 480 }}
+            className="pointer-events-none absolute right-0 bottom-0 h-[1.5px] overflow-hidden bg-transparent"
+          >
+            <div
+              className="h-full bg-slate-900/35 transition-[width] duration-300 ease-out dark:bg-white/35"
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
         </div>
       </div>
 

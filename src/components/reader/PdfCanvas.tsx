@@ -250,14 +250,14 @@ const PdfPageItem = memo(function PdfPageItem({
 
   return (
     <div
-      className="relative shrink-0 rounded-[3px] bg-white shadow-[0_10px_36px_-6px_rgba(15,23,42,0.12),0_2px_6px_-1px_rgba(15,23,42,0.05)] ring-1 ring-black/[0.04] dark:bg-[#171b24] dark:shadow-[0_16px_48px_-8px_rgba(0,0,0,0.65)]"
+      className="relative shrink-0 bg-white shadow-[0_10px_36px_-6px_rgba(15,23,42,0.12),0_2px_6px_-1px_rgba(15,23,42,0.05)] ring-1 ring-black/[0.06] group-first/page:rounded-t-[3px] group-last/page:rounded-b-[3px] dark:bg-[#171b24] dark:shadow-[0_16px_48px_-8px_rgba(0,0,0,0.65)] dark:ring-white/[0.08]"
       style={{ width: widthPx, height: heightPx }}
     >
       {shouldRender ? (
         <>
           <canvas
             ref={canvasRef}
-            className="block h-full w-full rounded-[3px] bg-white transition-[filter] duration-250"
+            className="block h-full w-full bg-white transition-[filter] duration-250 group-first/page:rounded-t-[3px] group-last/page:rounded-b-[3px]"
             style={
               paperInverted
                 ? { filter: 'invert(0.91) hue-rotate(180deg) contrast(0.96)' }
@@ -587,7 +587,7 @@ export default function PdfCanvas({
     >
       <div
         ref={stageRef}
-        className="relative flex min-h-full min-w-full w-max flex-col items-center gap-5 px-5 py-6 pb-28"
+        className="relative flex min-h-full min-w-full w-max flex-col items-center px-5 py-6 pb-28"
       >
         {pages.map((p) => {
           const baseSize = pageSizes[p] ?? defaultBaseSize;
@@ -600,7 +600,7 @@ export default function PdfCanvas({
                 if (el) slotRefs.current.set(p, el);
                 else slotRefs.current.delete(p);
               }}
-              className="flex flex-col items-center"
+              className="group/page flex flex-col items-center"
             >
               <PdfPageItem
                 pdf={pdf}

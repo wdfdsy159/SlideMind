@@ -53,8 +53,8 @@ export default function AiSidebar({
       className="flex h-full min-h-0 flex-col bg-white dark:bg-[#11141c]"
       aria-label="AI 助读侧边栏"
     >
-      {/* 极简分段切换器 */}
-      <div className="flex shrink-0 items-center gap-2 border-b border-slate-100 px-4 py-2.5 dark:border-white/[0.06]">
+      {/* 极简分段切换器（与左侧 ReaderToolbar 3.25rem 高度对齐） */}
+      <div className="flex h-[3.25rem] shrink-0 items-center gap-2 border-b border-slate-100 px-4 dark:border-white/[0.06]">
         <div className="relative grid flex-1 grid-cols-2 rounded-full bg-slate-100/90 p-1 dark:bg-white/[0.05]">
           <span
             aria-hidden="true"

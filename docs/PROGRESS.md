@@ -1,9 +1,15 @@
 # SlideMind 开发进度与版本日志
 
 > **维护规范**：每完成一个阶段或重要功能迭代，同步更新本文件与 [ARCHITECTURE.md](./ARCHITECTURE.md)。
-> 更新日期：2026-12-02 · 当前版本：**v1.0.2（新增新手引导与内置使用指南、三层思考强度配置及手机状态栏避让，已同步 Android 工程并发布固定签名 Release APK）**
+> 更新日期：2026-12-02 · 当前版本：**v1.0.3（优化阅读器 UI 与深度修复缩放跳屏问题，已同步 Android 工程并发布固定签名 Release APK）**
 
 ---
+
+## v1.0.3 更新记录（2026-12-02）
+
+- ✅ **深度修复缩放与捏合跳屏问题**（`useZoomableViewport.ts` / `PdfCanvas.tsx` / `ReaderView.tsx`）：重构视口缩放焦点锚定与过渡衔接，消除放大/缩小与侧栏切换时的画面跳屏；
+- ✅ **阅读器与 AI 侧栏 UI 优化**（`ReaderToolbar.tsx` / `FloatingToolbar.tsx` / `AiSidebar.tsx` / `ReaderView.tsx`）：精调阅读器工具栏、悬浮工具栏与侧栏布局与视觉细节；
+- ✅ **文档同步**：更新 `README.md` 功能亮点与版本日志，已通过 `npm run cap:sync` 验证。
 
 ## v1.0.2 更新记录（2026-12-02）
 

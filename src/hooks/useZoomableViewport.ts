@@ -22,6 +22,8 @@ export interface LiveResizeController {
   prepare: () => void;
   /** 启动纯 GPU Compositor 线程 FLIP 缩放过渡(动画全程零布局回流、满帧率运行) */
   startGpuFlip: (params: GpuResizeFlipParams) => void;
+  /** 注册一次 stage transform 过渡结束回调（用于过渡真正跑完再提交 scale；新动画开始或 cancel 时自动失效） */
+  onFlipEnd: (cb: () => void) => void;
   /** 未触发 scale state 变化时主动清零变换 */
   cancel: () => void;
 }
@@ -44,6 +46,12 @@ interface ViewportSnapshot {
   scrollHeight: number;
   clientWidth: number;
   clientHeight: number;
+  /** stage 各子块（PDF 每页一个）在快照时刻的高度（getBoundingClientRect，小数精确），用于逐块投影，边距/间距不参与缩放 */
+  slots: number[];
+  /** stage 上边距（实测值，PDF/DOCX 均为 py-6 的 24px） */
+  padTop: number;
+  /** stage 子块之间的间距（flex row-gap 实测值；PDF 20px，DOCX 0） */
+  rowGap: number;
 }
 
 interface PinchFocalPair {
@@ -51,6 +59,119 @@ interface PinchFocalPair {
   startY: number;
   endX: number;
   endY: number;
+}
+
+export interface AnchorInput {
+  /** 目标态 stage 宽/高（FLIP 传投影尺寸，落定传真实 offsetWidth/offsetHeight） */
+  stageW: number;
+  stageH: number;
+  /** 目标态容器宽/高 */
+  paneW: number;
+  paneH: number;
+  /** 切换前冻结的视口快照（FLIP 与落定传同一份） */
+  snap: ViewportSnapshot;
+  /** 缩放比 = 目标 scale / 旧 scale */
+  scaleRatio: number;
+  /** 焦点（捏合提交时传 pinchFocal，侧栏切换时不传 → 视口中心） */
+  focal?: PinchFocalPair | null;
+}
+
+export interface AnchorResult {
+  scrollLeft: number;
+  scrollTop: number;
+}
+
+/**
+ * FLIP 预览与落定共用的唯一锚定公式：给定目标态 stage/容器尺寸，算出让焦点
+ * （视口中心或捏合焦点）保持在原屏幕位置所需的滚动值。
+ * FLIP 侧传「投影尺寸」，落定侧传「真实尺寸」——只要投影准确，两处返回值一致，交接 0px 跳变。
+ */
+export function computeAnchor({
+  stageW,
+  stageH,
+  paneW,
+  paneH,
+  snap,
+  scaleRatio,
+  focal,
+}: AnchorInput): AnchorResult {
+  const startFx = focal ? focal.startX : snap.clientWidth / 2;
+  const startFy = focal ? focal.startY : snap.clientHeight / 2;
+  const endFx = focal ? focal.endX : paneW / 2;
+  const endFy = focal ? focal.endY : paneH / 2;
+
+  const oldCenterX = snap.scrollWidth / 2;
+  const newCenterX = stageW / 2;
+  const dxFromCenter = snap.scrollLeft + startFx - oldCenterX;
+  const rawLeft = newCenterX + dxFromCenter * scaleRatio - endFx;
+
+  // 纵向用逐块投影（间距/边距不缩放），不要直接拿 contentY 乘缩放比——
+  // contentY 里含着焦点上方的页间距，直接乘会把间距也放大，长文档底部能差出上百像素
+  const focalOldY = snap.scrollTop + startFy;
+  const rawTop = projectStageY(focalOldY, snap, scaleRatio) - endFy;
+
+  const maxLeft = Math.max(0, stageW - paneW);
+  const maxTop = Math.max(0, stageH - paneH);
+  return {
+    scrollLeft: Math.min(maxLeft, Math.max(0, rawLeft)),
+    scrollTop: Math.min(maxTop, Math.max(0, rawTop)),
+  };
+}
+
+/**
+ * 投影单个子块的高度：块高按 Math.round 取整（与 PdfCanvas 里 widthPx/heightPx = Math.round(baseSize × scale) 一致），
+ * 否则每页 0.4px 的取整误差会在长文档里累积成好几像素；非整数高度（如 DOCX 文本块）保持小数精确。
+ */
+function projectSlotHeight(h: number, scaleRatio: number): number {
+  const projected = h * scaleRatio;
+  return Math.abs(h - Math.round(h)) < 0.01 ? Math.round(projected) : projected;
+}
+
+/**
+ * 把旧 stage 坐标系里的纵坐标投影到目标缩放比下的新 stage 坐标。
+ * 子块自身高度乘缩放比，子块之间的间距与上下边距保持原值。
+ */
+export function projectStageY(oldY: number, snap: ViewportSnapshot, scaleRatio: number): number {
+  const slots = snap.slots;
+  const padTop = snap.padTop;
+  const rowGap = snap.rowGap;
+  if (!slots || slots.length === 0) {
+    return padTop + Math.max(0, oldY - padTop) * scaleRatio;
+  }
+  let oldTop = padTop;
+  let newTop = padTop;
+  for (let i = 0; i < slots.length; i++) {
+    const h = slots[i];
+    const oldBottom = oldTop + h;
+    const newBottom = newTop + projectSlotHeight(h, scaleRatio);
+    if (oldY < oldBottom) {
+      if (oldY < oldTop) {
+        // 在本块之前的间隙/顶部边距里：该段不缩放
+        return newTop + (oldY - oldTop);
+      }
+      return newTop + (oldY - oldTop) * scaleRatio;
+    }
+    oldTop = oldBottom + rowGap;
+    newTop = newBottom + rowGap;
+  }
+  // 在最后一个子块之后的底部边距里：偏移量不缩放
+  return newTop + (oldY - oldTop);
+}
+
+/** 用快照里的逐块高度投影目标态 stage 总高度（= 末块底边投影值 + 下边距） */
+export function projectStageHeight(snap: ViewportSnapshot, scaleRatio: number, padBottom: number): number {
+  const slots = snap.slots;
+  const padTop = snap.padTop;
+  const rowGap = snap.rowGap;
+  if (!slots || slots.length === 0) {
+    return padTop + padBottom + Math.max(0, snap.scrollHeight - padTop - padBottom) * scaleRatio;
+  }
+  let newTop = padTop;
+  for (let i = 0; i < slots.length; i++) {
+    newTop += projectSlotHeight(slots[i], scaleRatio);
+    if (i < slots.length - 1) newTop += rowGap;
+  }
+  return newTop + padBottom;
 }
 
 /**
@@ -110,6 +231,15 @@ export function useZoomableViewport({
     }
   }, [scrollRef]);
 
+  const flipEndHandlerRef = useRef<((e: TransitionEvent) => void) | null>(null);
+
+  const clearFlipEndHandler = useCallback(() => {
+    const stage = stageRef.current;
+    const handler = flipEndHandlerRef.current;
+    if (stage && handler) stage.removeEventListener('transitionend', handler);
+    flipEndHandlerRef.current = null;
+  }, []);
+
   const captureViewportSnap = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -117,6 +247,18 @@ export function useZoomableViewport({
     const layoutW = stage ? stage.offsetWidth : el.scrollWidth;
     const layoutH = stage ? stage.offsetHeight : el.scrollHeight;
     if (layoutW <= 0 || layoutH <= 0) return;
+    // 逐块高度（小数精确）+ 边距/间距：锚定投影时只有块高乘缩放比，间距与边距保持原值
+    let slots: number[] = [];
+    let padTop = 24;
+    let rowGap = 0;
+    if (stage) {
+      const cs = getComputedStyle(stage);
+      padTop = parseFloat(cs.paddingTop) || 0;
+      rowGap = parseFloat(cs.rowGap) || 0;
+      const kids = [...stage.children].filter((child) => child.hasAttribute('data-page'));
+      const els = kids.length > 0 ? kids : [...stage.children];
+      slots = els.map((child) => child.getBoundingClientRect().height);
+    }
     viewportSnapRef.current = {
       scrollLeft: el.scrollLeft,
       scrollTop: el.scrollTop,
@@ -124,6 +266,9 @@ export function useZoomableViewport({
       scrollHeight: layoutH,
       clientWidth: el.clientWidth,
       clientHeight: el.clientHeight,
+      slots,
+      padTop,
+      rowGap,
     };
   }, [scrollRef]);
 
@@ -146,6 +291,8 @@ export function useZoomableViewport({
         const el = scrollRef.current;
         const stage = stageRef.current;
         if (!el || !stage || pinchSessionRef.current.active) return;
+        // 新动画开始，上一轮未触发的过渡结束回调一律失效
+        clearFlipEndHandler();
 
         if (!viewportSnapRef.current) {
           captureViewportSnap();
@@ -170,30 +317,43 @@ export function useZoomableViewport({
         const stagePointX = curStageLayoutW / 2 + dxFromCenter;
         const stagePointY = snap.scrollTop + startY;
 
-        // 计算目标态(targetPaneWidth, targetScale)下的精确终点位移，与 useLayoutEffect 落地公式 100% 同构
-        const rawContentW =
-          snap.scrollWidth > snap.clientWidth
-            ? 40 + (snap.scrollWidth - 40) * sEnd
-            : (snap.clientWidth - 48) * sEnd + 40;
-        const simScrollW = Math.max(targetPaneWidth, Math.round(rawContentW));
-        const simCenterX = simScrollW / 2;
-        const desiredLeft = simCenterX + dxFromCenter * sEnd - targetPaneWidth / 2;
-        const clampedLeft = Math.min(
-          Math.max(0, simScrollW - targetPaneWidth),
-          Math.max(0, desiredLeft),
+        // 投影目标态 stage 尺寸：边距/间距不跟缩放走，只有内容乘缩放比。
+        // 高度用快照里的逐块高度投影（见 projectStageHeight）；宽度取最宽一页画布。
+        const cs = getComputedStyle(stage);
+        const padL = parseFloat(cs.paddingLeft) || 0;
+        const padR = parseFloat(cs.paddingRight) || 0;
+        const padB = parseFloat(cs.paddingBottom) || 0;
+        // 内容宽取最宽一页画布（各页等宽时即内容宽）；DOCX 无画布时退化为 stage 内容宽
+        let contentW = 0;
+        stage.querySelectorAll('canvas').forEach((c) => {
+          contentW = Math.max(contentW, c.offsetWidth);
+        });
+        if (contentW <= 0) contentW = Math.max(0, snap.scrollWidth - padL - padR);
+        const simScrollW = Math.max(
+          targetPaneWidth,
+          Math.round(contentW * sEnd + padL + padR),
         );
+        const simScrollH = Math.round(projectStageHeight(snap, sEnd, padB));
+
+        // 与落定共用同一个 computeAnchor：FLIP 传投影尺寸，落定传真实尺寸。
+        // 投影准确时两处返回值一致，交接 0px 跳变。
+        const anchor = computeAnchor({
+          stageW: simScrollW,
+          stageH: simScrollH,
+          paneW: targetPaneWidth,
+          paneH: curH,
+          snap,
+          scaleRatio: sEnd,
+        });
+        const clampedLeft = anchor.scrollLeft;
+        const clampedTop = anchor.scrollTop;
+        const simCenterX = simScrollW / 2;
         const targetViewportX = simCenterX + dxFromCenter * sEnd - clampedLeft;
         const txEnd = targetViewportX + el.scrollLeft - sEnd * stagePointX;
 
-        const padTop = 24;
-        const padBottom = 112;
-        const contentY = Math.max(0, snap.scrollTop + startY - padTop);
-        const simScrollH =
-          padTop + padBottom + Math.max(0, snap.scrollHeight - padTop - padBottom) * sEnd;
-        const simMaxTop = Math.max(0, simScrollH - curH);
-        const desiredTop = padTop + contentY * sEnd - curH / 2;
-        const clampedTop = Math.min(simMaxTop, Math.max(0, desiredTop));
-        const targetViewportY = padTop + contentY * sEnd - clampedTop;
+        // 焦点在新 stage 里的纵坐标（逐块投影，间距不缩放），与落定共用同一个 projectStageY
+        const focalNewY = projectStageY(snap.scrollTop + startY, snap, sEnd);
+        const targetViewportY = focalNewY - clampedTop;
         const tyEnd = targetViewportY + el.scrollTop - sEnd * stagePointY;
 
         // FLIP Invert 起始帧：closing 时容器已在首帧变宽，需将 stage 反向平移回旧中心(0px 视觉跳变)
@@ -210,16 +370,30 @@ export function useZoomableViewport({
         stage.style.transition = `transform ${durationMs}ms cubic-bezier(0.32, 0.72, 0, 1)`;
         stage.style.transform = `translate3d(${txEnd}px, ${tyEnd}px, 0) scale(${sEnd})`;
       },
+      onFlipEnd: (cb) => {
+        const stage = stageRef.current;
+        if (!stage) return;
+        clearFlipEndHandler();
+        const onEnd = (e: TransitionEvent) => {
+          if (e.propertyName !== 'transform') return;
+          clearFlipEndHandler();
+          cb();
+        };
+        flipEndHandlerRef.current = onEnd;
+        stage.addEventListener('transitionend', onEnd);
+      },
       cancel: () => {
         resizeActiveRef.current = false;
+        clearFlipEndHandler();
         clearStageTransform();
         captureViewportSnap();
       },
     };
     return () => {
+      clearFlipEndHandler();
       resizeControllerRef.current = null;
     };
-  }, [resizeControllerRef, scrollRef, captureViewportSnap, clearStageTransform]);
+  }, [resizeControllerRef, scrollRef, captureViewportSnap, clearStageTransform, clearFlipEndHandler]);
 
   // 切换到圈选工具时若处于捏合态则立即复位预览
   useEffect(() => {
@@ -248,27 +422,21 @@ export function useZoomableViewport({
 
     if (snap && snap.scrollWidth > 0 && oldScale > 0) {
       const scaleRatio = scale / oldScale;
-      const startFx = focal ? focal.startX : snap.clientWidth / 2;
-      const startFy = focal ? focal.startY : snap.clientHeight / 2;
-      const endFx = focal ? focal.endX : el.clientWidth / 2;
-      const endFy = focal ? focal.endY : el.clientHeight / 2;
-
       const newStageW = stageRef.current ? stageRef.current.offsetWidth : el.scrollWidth;
       const newStageH = stageRef.current ? stageRef.current.offsetHeight : el.scrollHeight;
-      const oldCenterX = snap.scrollWidth / 2;
-      const newCenterX = newStageW / 2;
-      const dxFromCenter = snap.scrollLeft + startFx - oldCenterX;
-      const rawLeft = newCenterX + dxFromCenter * scaleRatio - endFx;
-
-      const padTop = 24;
-      const contentY = Math.max(0, snap.scrollTop + startFy - padTop);
-      const rawTop = padTop + contentY * scaleRatio - endFy;
-
-      const maxLeft = Math.max(0, newStageW - el.clientWidth);
-      const maxTop = Math.max(0, newStageH - el.clientHeight);
+      // 与 FLIP 共用同一个 computeAnchor（FLIP 传投影尺寸，这里传真实尺寸）
+      const anchor = computeAnchor({
+        stageW: newStageW,
+        stageH: newStageH,
+        paneW: el.clientWidth,
+        paneH: el.clientHeight,
+        snap,
+        scaleRatio,
+        focal,
+      });
       programmaticScrollUntilRef.current = Date.now() + 220;
-      el.scrollLeft = Math.min(maxLeft, Math.max(0, rawLeft));
-      el.scrollTop = Math.min(maxTop, Math.max(0, rawTop));
+      el.scrollLeft = anchor.scrollLeft;
+      el.scrollTop = anchor.scrollTop;
     }
     captureViewportSnap();
   }, [scale, scrollRef, captureViewportSnap, clearStageTransform, programmaticScrollUntilRef]);

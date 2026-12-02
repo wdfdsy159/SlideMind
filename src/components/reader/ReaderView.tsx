@@ -139,9 +139,11 @@ export default function ReaderView({
   const pdfPaneRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const viewportHostRef = useRef<HTMLDivElement>(null);
+  const toolbarLeftClipRef = useRef<HTMLDivElement>(null);
   const toolbarBgRef = useRef<HTMLDivElement>(null);
   const toolbarCenterRef = useRef<HTMLDivElement>(null);
   const toolbarRightRef = useRef<HTMLDivElement>(null);
+  const floatingToolbarRef = useRef<HTMLDivElement>(null);
   const basePageWidthRef = useRef<number | null>(null);
   const fitDoneForRef = useRef<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -483,17 +485,28 @@ export default function ReaderView({
   }, []);
 
   const clearToolbarTransforms = useCallback(() => {
-    for (const el of [toolbarBgRef.current, toolbarCenterRef.current, toolbarRightRef.current]) {
+    for (const el of [
+      toolbarLeftClipRef.current,
+      toolbarBgRef.current,
+      toolbarCenterRef.current,
+      toolbarRightRef.current,
+      floatingToolbarRef.current,
+    ]) {
       if (!el) continue;
       el.style.transition = '';
       el.style.transform = '';
       el.style.willChange = '';
     }
+    const r = isWide && sidebarOpen ? '26px' : '0px';
     const bgEl = toolbarBgRef.current;
     if (bgEl) {
-      const r = isWide && sidebarOpen ? '26px' : '0px';
       bgEl.style.borderTopRightRadius = r;
       bgEl.style.borderBottomRightRadius = r;
+    }
+    const leftClipEl = toolbarLeftClipRef.current;
+    if (leftClipEl) {
+      leftClipEl.style.borderTopLeftRadius = r;
+      leftClipEl.style.borderBottomLeftRadius = r;
     }
   }, [isWide, sidebarOpen]);
 
@@ -572,10 +585,12 @@ export default function ReaderView({
       durationMs: DURATION_MS,
     });
 
-    // 顶栏毛玻璃背景层(直角 ⇆ 26px 圆弧)、中部胶囊与右侧按钮组同步在 GPU 合成线程平滑位移
+    // 顶栏毛玻璃背景层(左右同步直角 ⇆ 26px 对称圆弧)、中部胶囊、右侧按钮组与底部悬浮工具栏同步在 GPU 合成线程平滑位移
+    const leftClipEl = toolbarLeftClipRef.current;
     const bgEl = toolbarBgRef.current;
     const rightEl = toolbarRightRef.current;
     const centerEl = toolbarCenterRef.current;
+    const floatEl = floatingToolbarRef.current;
     const startRightDx = sidebarAnimPhase === 'closing' ? -sidebarW : 0;
     const endRightDx = sidebarAnimPhase === 'opening' ? -sidebarW : 0;
     const startBgDx = sidebarAnimPhase === 'closing' ? -(sidebarW + 2) : 2;
@@ -583,6 +598,12 @@ export default function ReaderView({
     const startCenterDx = Math.round(startRightDx * 0.5);
     const endCenterDx = Math.round(endRightDx * 0.5);
 
+    if (leftClipEl) {
+      leftClipEl.style.willChange = 'border-radius';
+      leftClipEl.style.transition = 'none';
+      leftClipEl.style.borderTopLeftRadius = sidebarAnimPhase === 'closing' ? '26px' : '0px';
+      leftClipEl.style.borderBottomLeftRadius = sidebarAnimPhase === 'closing' ? '26px' : '0px';
+    }
     if (bgEl) {
       bgEl.style.willChange = 'transform, border-radius';
       bgEl.style.transition = 'none';
@@ -600,8 +621,18 @@ export default function ReaderView({
       centerEl.style.transition = 'none';
       centerEl.style.transform = `translate3d(${startCenterDx}px, 0, 0)`;
     }
-    if (bgEl || rightEl || centerEl) {
-      void (bgEl ?? rightEl ?? centerEl)!.offsetWidth;
+    if (floatEl) {
+      floatEl.style.willChange = 'transform';
+      floatEl.style.transition = 'none';
+      floatEl.style.transform = `translate3d(${startCenterDx}px, 0, 0)`;
+    }
+    if (leftClipEl || bgEl || rightEl || centerEl || floatEl) {
+      void (leftClipEl ?? bgEl ?? rightEl ?? centerEl ?? floatEl)!.offsetWidth;
+      if (leftClipEl) {
+        leftClipEl.style.transition = `border-top-left-radius ${DURATION_MS}ms ${EASE}, border-bottom-left-radius ${DURATION_MS}ms ${EASE}`;
+        leftClipEl.style.borderTopLeftRadius = sidebarAnimPhase === 'opening' ? '26px' : '0px';
+        leftClipEl.style.borderBottomLeftRadius = sidebarAnimPhase === 'opening' ? '26px' : '0px';
+      }
       if (bgEl) {
         bgEl.style.transition = `transform ${DURATION_MS}ms ${EASE}, border-top-right-radius ${DURATION_MS}ms ${EASE}, border-bottom-right-radius ${DURATION_MS}ms ${EASE}`;
         bgEl.style.transform = `translate3d(${endBgDx}px, 0, 0)`;
@@ -616,10 +647,21 @@ export default function ReaderView({
         centerEl.style.transition = `transform ${DURATION_MS}ms ${EASE}`;
         centerEl.style.transform = `translate3d(${endCenterDx}px, 0, 0)`;
       }
+      if (floatEl) {
+        floatEl.style.transition = `transform ${DURATION_MS}ms ${EASE}`;
+        floatEl.style.transform = `translate3d(${endCenterDx}px, 0, 0)`;
+      }
     }
 
-    sidebarTimerRef.current = window.setTimeout(() => {
-      sidebarTimerRef.current = null;
+    // 提交改走 transitionend：过渡真正跑完才提交 scale；定时器只做兜底（过渡被打断/事件丢失时才触发）
+    let committed = false;
+    const commitScale = () => {
+      if (committed) return;
+      committed = true;
+      if (sidebarTimerRef.current !== null) {
+        window.clearTimeout(sidebarTimerRef.current);
+        sidebarTimerRef.current = null;
+      }
       sidebarResizeOriginRef.current = null;
       setSidebarAnimPhase('idle');
       if (Math.abs(finalScale - scaleRef.current) >= 0.001) {
@@ -628,7 +670,9 @@ export default function ReaderView({
       } else {
         resizeControllerRef.current?.cancel();
       }
-    }, DURATION_MS + 12);
+    };
+    resizeControllerRef.current?.onFlipEnd(commitScale);
+    sidebarTimerRef.current = window.setTimeout(commitScale, DURATION_MS + 120);
 
     return () => {
       if (sidebarTimerRef.current !== null) {
@@ -792,6 +836,7 @@ export default function ReaderView({
           onToggleTheme={toggleTheme}
           onOpenSettings={onOpenSettings}
           onToggleSidebar={() => setSidebarOpenAnimated(!sidebarOpen)}
+          headerLeftClipRef={toolbarLeftClipRef}
           headerBgRef={toolbarBgRef}
           centerGroupRef={toolbarCenterRef}
           rightGroupRef={toolbarRightRef}
@@ -832,7 +877,7 @@ export default function ReaderView({
                 onPinchCommit={setScale}
               />
             </Suspense>
-            <FloatingToolbar tool={tool} onChange={setTool} />
+            <FloatingToolbar tool={tool} onChange={setTool} containerRef={floatingToolbarRef} />
           </div>
         ) : (
           <div className="relative flex min-h-0 flex-1 overflow-hidden">
@@ -926,7 +971,9 @@ export default function ReaderView({
                 </div>
               )}
 
-              {pdf && <FloatingToolbar tool={tool} onChange={setTool} />}
+              {pdf && (
+                <FloatingToolbar tool={tool} onChange={setTool} containerRef={floatingToolbarRef} />
+              )}
             </div>
           </div>
         )}
@@ -954,7 +1001,10 @@ export default function ReaderView({
           isWide
             ? {
                 width: 'clamp(320px, 36vw, 460px)',
-                padding: '10px 10px 10px 12px',
+                paddingTop: 'var(--safe-top)',
+                paddingRight: 'calc(10px + var(--safe-right))',
+                paddingBottom: 'calc(10px + var(--safe-bottom))',
+                paddingLeft: '12px',
               }
             : undefined
         }
