@@ -1,9 +1,15 @@
 # SlideMind 开发进度与版本日志
 
 > **维护规范**：每完成一个阶段或重要功能迭代，同步更新本文件与 [ARCHITECTURE.md](./ARCHITECTURE.md)。
-> 更新日期：2026-12-01 · 当前版本：**v1.0.1（优化文档进出效果、修复放大跳屏问题、调整 UI 效果，已同步 Android 工程并发布固定签名 Release APK）**
+> 更新日期：2026-12-02 · 当前版本：**v1.0.2（新增新手引导与内置使用指南、三层思考强度配置及手机状态栏避让，已同步 Android 工程并发布固定签名 Release APK）**
 
 ---
+
+## v1.0.2 更新记录（2026-12-02）
+
+- ✅ **新手引导与内置使用指南**（`WelcomeModal.tsx` / `guideDoc.ts` / `App.tsx` / `LibraryView.tsx`）：首次启动提供新手欢迎引导与可一键导入/打开的内置使用指南文档；
+- ✅ **三层思考强度配置**（`thinking.ts` / `config.ts` / `client.ts` / `SettingsModal.tsx`）：支持在设置中按需调节推理模型思考强度参数并透传至主流兼容接口；
+- ✅ **手机状态栏安全区避让**（`MainActivity.java` / `index.css` / `ReaderToolbar.tsx` / `Modal.tsx` 等）：适配安卓全面屏/挖孔屏状态栏与安全区插入值，防止顶栏、悬浮栏与弹窗遮挡重叠。
 
 ## v1.0.1 更新记录（2026-12-01）
 
