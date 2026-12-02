@@ -410,7 +410,7 @@ export default function DocxViewer({
           className={
             isWide
               ? 'flex h-full w-52 min-w-[208px] flex-col bg-[#f7f8fb] dark:bg-[#11141c]'
-              : `absolute left-0 top-0 flex h-full w-60 max-w-[76%] flex-col bg-[#f7f8fb] shadow-2xl transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] dark:bg-[#11141c] ${
+              : `absolute left-0 top-0 flex h-full w-60 max-w-[76%] flex-col bg-[#f7f8fb] pt-[var(--safe-top)] pb-[var(--safe-bottom)] shadow-2xl transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] dark:bg-[#11141c] ${
                   outlineOpen ? 'translate-x-0' : '-translate-x-full'
                 }`
           }

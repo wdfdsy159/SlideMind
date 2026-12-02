@@ -342,3 +342,12 @@ export function IconGripVertical(props: IconProps) {
     </Base>
   );
 }
+
+export function IconBookOpen(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="M2.5 6.5A2.5 2.5 0 0 1 5 4h5.5A1.5 1.5 0 0 1 12 5.5v14a1.5 1.5 0 0 0-1.5-1.5H5a2.5 2.5 0 0 0-2.5 2.5v-14Z" />
+      <path d="M21.5 6.5A2.5 2.5 0 0 0 19 4h-5.5A1.5 1.5 0 0 0 12 5.5v14a1.5 1.5 0 0 1 1.5-1.5H19a2.5 2.5 0 0 1 2.5 2.5v-14Z" />
+    </Base>
+  );
+}

@@ -8,6 +8,20 @@ import {
   saveCustomAnalysisPrompt,
   type ApiConfig,
 } from '../../lib/api/config';
+import {
+  detectProviderFromModel,
+  getFixedBaseUrlForProvider,
+  isBinaryThinkingProvider,
+  normalizeThinkingEffort,
+  normalizeThinkingProvider,
+  parseCustomThinkingJson,
+  resolveThinkingParams,
+  THINKING_EFFORT_OPTIONS,
+  THINKING_PROVIDER_LABELS,
+  THINKING_PROVIDER_OPTIONS,
+  type ThinkingEffort,
+  type ThinkingProvider,
+} from '../../lib/api/thinking';
 import { classifyApiError, fetchModelList, testConnectivity } from '../../lib/api/client';
 import { ANALYSIS_SYSTEM_PROMPT } from '../../lib/ai/prompt';
 import Modal from '../common/Modal';
@@ -16,6 +30,7 @@ import {
   IconCheck,
   IconEye,
   IconEyeOff,
+  IconLock,
   IconRefresh,
   IconSliders,
   IconSparkles,
@@ -73,6 +88,12 @@ export default function SettingsModal({
   const [model, setModel] = useState('');
   const [showKey, setShowKey] = useState(false);
 
+  // 思考强度三层配置
+  const [thinkingProvider, setThinkingProvider] = useState<ThinkingProvider>('openai');
+  const [thinkingEffort, setThinkingEffort] = useState<ThinkingEffort>('default');
+  const [customThinkingParams, setCustomThinkingParams] = useState('');
+  const [showCustomJson, setShowCustomJson] = useState(false);
+
   // 全本解读提示词配置
   const [analysisPrompt, setAnalysisPrompt] = useState(ANALYSIS_SYSTEM_PROMPT);
 
@@ -83,6 +104,8 @@ export default function SettingsModal({
   const [models, setModels] = useState<string[]>([]);
   const testAbortRef = useRef<AbortController | null>(null);
   const modelsAbortRef = useRef<AbortController | null>(null);
+  /** 记住用户最近一次手写的自定义 Base URL，在固定厂商与可编辑模式间来回切换时不丢失 */
+  const editableBaseUrlRef = useRef('');
 
   useEffect(() => {
     if (!open) {
@@ -94,9 +117,18 @@ export default function SettingsModal({
     }
     setActiveTab(initialTab);
     const saved = loadApiConfig();
-    setBaseUrl(saved.baseUrl);
+    const savedProvider = normalizeThinkingProvider(saved.thinkingProvider);
+    const savedEffort = normalizeThinkingEffort(saved.thinkingEffort);
+    const savedCustom = saved.customThinkingParams ?? '';
+    const fixedUrl = getFixedBaseUrlForProvider(savedProvider);
+    editableBaseUrlRef.current = fixedUrl ? '' : saved.baseUrl;
+    setBaseUrl(fixedUrl ?? saved.baseUrl);
     setApiKey(saved.apiKey);
     setModel(saved.model);
+    setThinkingProvider(savedProvider);
+    setThinkingEffort(savedEffort);
+    setCustomThinkingParams(savedCustom);
+    setShowCustomJson(savedCustom.trim().length > 0);
     setAnalysisPrompt(loadCustomAnalysisPrompt() ?? ANALYSIS_SYSTEM_PROMPT);
     setTestStatus('idle');
     setTestMessage('');
@@ -111,12 +143,39 @@ export default function SettingsModal({
     };
   }, [open, initialTab]);
 
+  const fixedBaseUrl = getFixedBaseUrlForProvider(thinkingProvider);
+  const isBaseUrlLocked = fixedBaseUrl !== null;
+  const effectiveBaseUrl = fixedBaseUrl ?? baseUrl.trim();
+
+  const handleSelectProvider = (next: ThinkingProvider) => {
+    const prevFixed = getFixedBaseUrlForProvider(thinkingProvider);
+    const nextFixed = getFixedBaseUrlForProvider(next);
+    // 离开可编辑模式前暂存当前手写 URL
+    if (!prevFixed) {
+      editableBaseUrlRef.current = baseUrl;
+    }
+    setThinkingProvider(next);
+    if (nextFixed) {
+      setBaseUrl(nextFixed);
+    } else if (prevFixed) {
+      // 从固定厂商切回「OpenAI 兼容」时，恢复之前手写的 URL（若无则清空方便填写）
+      setBaseUrl(editableBaseUrlRef.current);
+    }
+  };
+
   const currentConfig: ApiConfig = {
-    baseUrl: baseUrl.trim(),
+    baseUrl: effectiveBaseUrl,
     apiKey: apiKey.trim(),
     model: model.trim(),
+    thinkingProvider,
+    thinkingEffort,
+    customThinkingParams: customThinkingParams.trim(),
   };
   const canOperate = Boolean(currentConfig.baseUrl);
+  const customJsonCheck = parseCustomThinkingJson(customThinkingParams);
+  const detectedVendor = detectProviderFromModel(model);
+  const resolvedThinkingPreview = resolveThinkingParams(currentConfig);
+  const binaryThinkingOnly = isBinaryThinkingProvider(resolvedThinkingPreview.effectiveProvider);
   const isPromptCustomized =
     analysisPrompt.trim().length > 0 &&
     analysisPrompt.trim() !== ANALYSIS_SYSTEM_PROMPT.trim();
@@ -190,6 +249,10 @@ export default function SettingsModal({
   };
 
   const handleSave = () => {
+    if (customJsonCheck.error) {
+      setActiveTab('model');
+      return;
+    }
     saveApiConfig(currentConfig);
     const trimmedPrompt = analysisPrompt.trim();
     if (!trimmedPrompt || trimmedPrompt === ANALYSIS_SYSTEM_PROMPT.trim()) {
@@ -272,29 +335,103 @@ export default function SettingsModal({
         <div className="flex-1 overflow-y-auto px-6 py-5">
           {activeTab === 'model' ? (
             <div className="space-y-4 sm-tab-enter">
+              {/* 服务商 / 协议选择（选中官方厂商自动填入并锁定接口地址） */}
               <div>
-                <label
-                  htmlFor="api-base-url"
-                  className="block text-xs font-medium text-slate-600 dark:text-slate-300"
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                    模型厂商 / 协议
+                  </span>
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500 dark:bg-white/[0.07] dark:text-slate-300">
+                    {isBaseUrlLocked
+                      ? '官方接口已锁定'
+                      : '可自定义接口地址'}
+                  </span>
+                </div>
+                <div
+                  className="mt-2 flex flex-wrap gap-1.5"
+                  role="radiogroup"
+                  aria-label="模型厂商与思考协议"
                 >
-                  接口地址 (Base URL)
-                </label>
-                <input
-                  id="api-base-url"
-                  type="url"
-                  inputMode="url"
-                  autoCapitalize="off"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  value={baseUrl}
-                  onChange={(e) => setBaseUrl(e.target.value)}
-                  placeholder="https://api.openai.com/v1"
-                  className="mt-1.5 h-10 w-full rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 text-sm text-slate-900 outline-none transition-all focus:border-slate-400 focus:bg-white dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-100 dark:focus:border-white/25"
-                />
-                {normalizeBaseUrl(baseUrl).length > 0 && (
-                  <p className="mt-1.5 truncate font-mono text-[11px] text-slate-400 dark:text-slate-500">
-                    → {buildChatCompletionsUrl(baseUrl)}
+                  {THINKING_PROVIDER_OPTIONS.map((opt) => {
+                    const active = thinkingProvider === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        title={opt.shortDesc}
+                        onClick={() => handleSelectProvider(opt.value)}
+                        className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition-all active:scale-[0.97] ${
+                          active
+                            ? 'bg-slate-900 text-white shadow-xs dark:bg-white dark:text-slate-950'
+                            : 'border border-slate-200/90 bg-white/80 text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-300 dark:hover:bg-white/[0.09] dark:hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="api-base-url"
+                    className="block text-xs font-medium text-slate-600 dark:text-slate-300"
+                  >
+                    接口地址 (Base URL)
+                  </label>
+                  {isBaseUrlLocked && (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 dark:text-slate-500">
+                      <IconLock size={11} />
+                      <span>官方地址已锁定</span>
+                    </span>
+                  )}
+                </div>
+                <div className="relative mt-1.5">
+                  <input
+                    id="api-base-url"
+                    type="url"
+                    inputMode="url"
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    readOnly={isBaseUrlLocked}
+                    aria-readonly={isBaseUrlLocked}
+                    value={fixedBaseUrl ?? baseUrl}
+                    onChange={(e) => {
+                      if (isBaseUrlLocked) return;
+                      setBaseUrl(e.target.value);
+                      editableBaseUrlRef.current = e.target.value;
+                    }}
+                    placeholder="https://api.openai.com/v1"
+                    className={`h-10 w-full rounded-xl border px-3.5 text-sm outline-none transition-all ${
+                      isBaseUrlLocked
+                        ? 'cursor-not-allowed border-slate-200/80 bg-slate-100/80 pr-9 text-slate-500 select-all dark:border-white/[0.07] dark:bg-white/[0.03] dark:text-slate-400'
+                        : 'border-slate-200 bg-slate-50/60 text-slate-900 focus:border-slate-400 focus:bg-white dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-100 dark:focus:border-white/25'
+                    }`}
+                  />
+                  {isBaseUrlLocked && (
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500"
+                    >
+                      <IconLock size={14} />
+                    </span>
+                  )}
+                </div>
+                {isBaseUrlLocked ? (
+                  <p className="mt-1.5 text-[11px] text-slate-400 dark:text-slate-500">
+                    已自动填入 {THINKING_PROVIDER_LABELS[thinkingProvider]} 官方接口并锁定防误改；如需填写中转站地址，请切换至「OpenAI 兼容」。
                   </p>
+                ) : (
+                  normalizeBaseUrl(baseUrl).length > 0 && (
+                    <p className="mt-1.5 truncate font-mono text-[11px] text-slate-400 dark:text-slate-500">
+                      → {buildChatCompletionsUrl(baseUrl)}
+                    </p>
+                  )
                 )}
               </div>
 
@@ -383,6 +520,146 @@ export default function SettingsModal({
                       </button>
                     ))}
                   </div>
+                )}
+              </div>
+
+              {/* 思考强度与自定义 JSON 透传 */}
+              <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-slate-50/60 p-3.5 dark:border-white/[0.07] dark:bg-white/[0.02]">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                    思考强度与推理参数
+                  </span>
+                  <span className="rounded-full bg-slate-200/75 px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-white/[0.08] dark:text-slate-300">
+                    {thinkingProvider === 'openai'
+                      ? detectedVendor
+                        ? `按模型名匹配：${THINKING_PROVIDER_LABELS[detectedVendor]}`
+                        : '未匹配已知模型（默认不发思考参数）'
+                      : `协议：${THINKING_PROVIDER_LABELS[thinkingProvider]}`}
+                  </span>
+                </div>
+
+                {/* 思考强度（GLM / Kimi 仅支持开关，其余厂商支持关闭/低/中/高分档） */}
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      {binaryThinkingOnly ? '思考开关（该厂商仅支持开/关）' : '思考强度'}
+                    </span>
+                    <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                      报 400 自动去掉参数重试
+                    </span>
+                  </div>
+                  {binaryThinkingOnly ? (
+                    <div
+                      className="grid grid-cols-3 gap-1 rounded-xl bg-slate-200/65 p-1 dark:bg-white/[0.05]"
+                      role="radiogroup"
+                      aria-label="思考开关"
+                    >
+                      {(
+                        [
+                          { value: 'default', label: '默认', isActive: thinkingEffort === 'default' },
+                          { value: 'off', label: '关闭', isActive: thinkingEffort === 'off' },
+                          {
+                            value: 'medium',
+                            label: '开启',
+                            isActive:
+                              thinkingEffort === 'low' ||
+                              thinkingEffort === 'medium' ||
+                              thinkingEffort === 'high',
+                          },
+                        ] as Array<{ value: ThinkingEffort; label: string; isActive: boolean }>
+                      ).map((opt) => (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={opt.isActive}
+                          onClick={() => setThinkingEffort(opt.value)}
+                          className={`rounded-lg py-1 text-[11px] font-medium transition-all ${
+                            opt.isActive
+                              ? 'bg-white text-slate-900 shadow-xs dark:bg-white/[0.15] dark:text-white'
+                              : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div
+                      className="grid grid-cols-5 gap-1 rounded-xl bg-slate-200/65 p-1 dark:bg-white/[0.05]"
+                      role="radiogroup"
+                      aria-label="思考强度"
+                    >
+                      {THINKING_EFFORT_OPTIONS.map((opt) => {
+                        const active = thinkingEffort === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => setThinkingEffort(opt.value)}
+                            className={`rounded-lg py-1 text-[11px] font-medium transition-all ${
+                              active
+                                ? 'bg-white text-slate-900 shadow-xs dark:bg-white/[0.15] dark:text-white'
+                                : 'text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* 第 3 层：自定义 JSON 参数透传 */}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setShowCustomJson((v) => !v)}
+                    className="text-[11px] font-medium text-slate-500 underline-offset-2 hover:text-slate-800 hover:underline dark:text-slate-400 dark:hover:text-slate-200"
+                  >
+                    {showCustomJson ? '收起自定义 JSON 透传' : '+ 自定义 JSON 参数透传（可选）'}
+                  </button>
+
+                  {showCustomJson && (
+                    <div className="mt-2">
+                      <label
+                        htmlFor="custom-thinking-json"
+                        className="mb-1 block text-[11px] font-medium text-slate-500 dark:text-slate-400"
+                      >
+                        自定义 JSON 参数透传（合并到请求体顶层）
+                      </label>
+                      <textarea
+                        id="custom-thinking-json"
+                        rows={2}
+                        spellCheck={false}
+                        value={customThinkingParams}
+                        onChange={(e) => setCustomThinkingParams(e.target.value)}
+                        placeholder='例如：{"reasoning_effort": "high"} 或 {"enable_thinking": true}'
+                        className={`w-full resize-y rounded-xl border bg-white/90 px-3 py-2 font-mono text-[11px] leading-relaxed text-slate-800 outline-none transition-all dark:bg-white/[0.04] dark:text-slate-100 ${
+                          customJsonCheck.error
+                            ? 'border-rose-400 focus:border-rose-500 dark:border-rose-500/70'
+                            : 'border-slate-200 focus:border-slate-400 dark:border-white/10 dark:focus:border-white/25'
+                        }`}
+                      />
+                      {customJsonCheck.error && (
+                        <p className="mt-1 text-[11px] text-rose-600 dark:text-rose-400">
+                          {customJsonCheck.error}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {/* 最终生效参数实时预览 */}
+                {!customJsonCheck.error && (
+                  <p className="truncate font-mono text-[10.5px] text-slate-400 dark:text-slate-500">
+                    {resolvedThinkingPreview.hasExtraParams
+                      ? `附加参数 → ${JSON.stringify(resolvedThinkingPreview.params)}`
+                      : '当前请求不附加额外思考参数'}
+                  </p>
                 )}
               </div>
 
@@ -500,7 +777,8 @@ export default function SettingsModal({
             <button
               type="button"
               onClick={handleSave}
-              className="rounded-full bg-slate-900 px-5 py-2 text-xs font-medium text-white transition-all hover:bg-slate-800 active:scale-[0.97] dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200"
+              disabled={Boolean(customJsonCheck.error)}
+              className="rounded-full bg-slate-900 px-5 py-2 text-xs font-medium text-white transition-all hover:bg-slate-800 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45 dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200"
             >
               保存设置
             </button>

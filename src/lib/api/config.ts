@@ -5,32 +5,57 @@
  * PDF 二进制等大对象严禁入 localStorage,只允许进 IndexedDB(见 types/database.ts)。
  */
 
+import {
+  normalizeThinkingEffort,
+  normalizeThinkingProvider,
+  type ThinkingEffort,
+  type ThinkingProvider,
+} from './thinking';
+
 /** localStorage 键名 */
 export const API_CONFIG_STORAGE_KEY = 'slidemind.apiConfig';
 export const ANALYSIS_PROMPT_STORAGE_KEY = 'slidemind.analysisPrompt';
 
-/** 用户可自行配置的 OpenAI 兼容 API 三要素 */
+/** 用户可自行配置的 OpenAI 兼容 API 配置（含思考强度三层策略） */
 export interface ApiConfig {
   /** 用户原始输入,如 https://api.openai.com/v1 或 https://host/v1/chat/completions */
   baseUrl: string;
   apiKey: string;
   /** 模型名,支持手动输入或从 /models 拉取后选择 */
   model: string;
+  /** 思考参数厂商策略: deepseek / qwen / glm / kimi / openai(OpenAI 兼容，支持自定义地址与模型名自动匹配) */
+  thinkingProvider?: ThinkingProvider;
+  /** 思考强度: default(默认不传) / off / low / medium / high */
+  thinkingEffort?: ThinkingEffort;
+  /** 自定义 JSON 参数透传(仅支持 JSON 对象字符串) */
+  customThinkingParams?: string;
 }
 
-/** 读取配置;损坏/缺失时回退为全空配置 */
+/** 读取配置;损坏/缺失时回退为默认配置 */
 export function loadApiConfig(): ApiConfig {
+  const fallback: ApiConfig = {
+    baseUrl: '',
+    apiKey: '',
+    model: '',
+    thinkingProvider: 'openai',
+    thinkingEffort: 'default',
+    customThinkingParams: '',
+  };
   try {
     const raw = localStorage.getItem(API_CONFIG_STORAGE_KEY);
-    if (!raw) return { baseUrl: '', apiKey: '', model: '' };
+    if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<ApiConfig>;
     return {
       baseUrl: typeof parsed.baseUrl === 'string' ? parsed.baseUrl : '',
       apiKey: typeof parsed.apiKey === 'string' ? parsed.apiKey : '',
       model: typeof parsed.model === 'string' ? parsed.model : '',
+      thinkingProvider: normalizeThinkingProvider(parsed.thinkingProvider),
+      thinkingEffort: normalizeThinkingEffort(parsed.thinkingEffort),
+      customThinkingParams:
+        typeof parsed.customThinkingParams === 'string' ? parsed.customThinkingParams : '',
     };
   } catch {
-    return { baseUrl: '', apiKey: '', model: '' };
+    return fallback;
   }
 }
 

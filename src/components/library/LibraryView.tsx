@@ -16,8 +16,10 @@ import FolderPickerDialog from './FolderPickerDialog';
 import ConfirmDialog from '../common/ConfirmDialog';
 import {
   IconAlert,
+  IconBookOpen,
   IconFolder,
   IconFolderPlus,
+  IconSettings,
   IconSparkles,
   IconUpload,
 } from '../common/Icons';
@@ -28,6 +30,10 @@ interface LibraryViewProps {
   onOpenDoc: (docId: string, originRect?: DOMRect) => void;
   onTriggerImport: () => void;
   onNotify?: (text: string) => void;
+  apiConfigured: boolean;
+  onOpenSettings: () => void;
+  onOpenGuideDoc: () => void;
+  onOpenWelcome: () => void;
   searchQuery: string;
   onClearSearch: () => void;
   multiSelect: boolean;
@@ -42,6 +48,10 @@ export default function LibraryView({
   onOpenDoc,
   onTriggerImport,
   onNotify,
+  apiConfigured,
+  onOpenSettings,
+  onOpenGuideDoc,
+  onOpenWelcome,
   searchQuery,
   onClearSearch,
   multiSelect,
@@ -643,21 +653,101 @@ export default function LibraryView({
           ))}
         </div>
       ) : documents && documents.length === 0 ? (
-        <button
-          type="button"
-          onClick={onTriggerImport}
-          className="group mx-auto mt-10 flex w-full max-w-lg flex-col items-center justify-center rounded-3xl border border-dashed border-slate-300/90 bg-white/60 px-8 py-16 text-center transition-all duration-250 hover:border-slate-400 hover:bg-white active:scale-[0.99] dark:border-white/15 dark:bg-white/[0.02] dark:hover:border-white/25 dark:hover:bg-white/[0.04]"
-        >
-          <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-slate-100 text-slate-600 transition-transform duration-250 group-hover:-translate-y-0.5 dark:bg-white/[0.07] dark:text-slate-300">
-            <IconUpload size={22} />
-          </span>
-          <h2 className="mt-4 text-sm font-semibold text-slate-900 dark:text-slate-100">
-            导入你的第一份 PDF 或 Word 文档
-          </h2>
-          <p className="mt-1.5 max-w-xs text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-            支持 PDF 课件、教材论文与 .docx 文档。点击此处选择文件，或直接拖入窗口。
-          </p>
-        </button>
+        <div className="mx-auto mt-6 w-full max-w-2xl space-y-5">
+          {/* 主导入引导卡片 */}
+          <div className="rounded-3xl border border-dashed border-slate-300/90 bg-white/70 px-6 py-10 text-center shadow-xs transition-colors dark:border-white/15 dark:bg-white/[0.025] sm:px-10 sm:py-12">
+            <span className="mx-auto flex h-13 w-13 items-center justify-center rounded-2xl bg-slate-900 text-white shadow-sm dark:bg-white dark:text-slate-950">
+              <IconUpload size={22} />
+            </span>
+            <h2 className="mt-4 text-base font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+              书库还是空的，导入你的第一份文档吧
+            </h2>
+            <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+              支持 PDF 课件、学术论文与 Word (.docx) 文档，全部保存在本机离线可读。桌面端可直接把文件拖入窗口。
+            </p>
+
+            {/* 主次行动按钮 */}
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+              <button
+                type="button"
+                onClick={onTriggerImport}
+                className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-5 py-2.5 text-xs font-semibold text-white shadow-xs transition-all hover:bg-slate-800 active:scale-[0.97] dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200"
+              >
+                <IconUpload size={14} />
+                <span>导入 PDF / Word 文档</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenGuideDoc}
+                className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200/90 bg-indigo-50/75 px-4 py-2.5 text-xs font-medium text-indigo-700 transition-all hover:bg-indigo-100/80 active:scale-[0.97] dark:border-indigo-500/25 dark:bg-indigo-500/15 dark:text-indigo-300 dark:hover:bg-indigo-500/25"
+              >
+                <IconBookOpen size={14} />
+                <span>打开内置使用指南</span>
+              </button>
+
+              {!apiConfigured && (
+                <button
+                  type="button"
+                  onClick={onOpenSettings}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/90 bg-white px-4 py-2.5 text-xs font-medium text-slate-700 transition-all hover:border-slate-300 hover:bg-slate-50 active:scale-[0.97] dark:border-white/10 dark:bg-white/[0.05] dark:text-slate-200 dark:hover:bg-white/[0.1]"
+                >
+                  <IconSettings size={14} />
+                  <span>配置 AI 接口</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* 三步快速上手指引 */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-2xl border border-slate-200/75 bg-white/75 p-4 dark:border-white/[0.07] dark:bg-white/[0.025]">
+              <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-slate-100 text-[11px] font-semibold text-slate-700 dark:bg-white/[0.08] dark:text-slate-200">
+                1
+              </span>
+              <h3 className="mt-2.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                导入课件或论文
+              </h3>
+              <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                点击右上角「+」或上方按钮批量导入 .pdf / .docx，长按卡片可拖动排序或归入分类夹。
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200/75 bg-white/75 p-4 dark:border-white/[0.07] dark:bg-white/[0.025]">
+              <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-slate-100 text-[11px] font-semibold text-slate-700 dark:bg-white/[0.08] dark:text-slate-200">
+                2
+              </span>
+              <h3 className="mt-2.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                连接你的 AI 模型
+              </h3>
+              <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                在设置中填入 OpenAI 兼容接口（支持 DeepSeek、Qwen、GLM、Kimi 与思考强度调节）。
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200/75 bg-white/75 p-4 dark:border-white/[0.07] dark:bg-white/[0.025]">
+              <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-slate-100 text-[11px] font-semibold text-slate-700 dark:bg-white/[0.08] dark:text-slate-200">
+                3
+              </span>
+              <h3 className="mt-2.5 text-xs font-semibold text-slate-900 dark:text-slate-100">
+                全本解读 & 圈选问答
+              </h3>
+              <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                打开文档即可一键生成全本提纲，或用底部「框选 / 套索」圈出公式图表直接提问。
+              </p>
+            </div>
+          </div>
+
+          <div className="text-center">
+            <button
+              type="button"
+              onClick={onOpenWelcome}
+              className="text-xs font-medium text-slate-400 transition-colors hover:text-slate-700 dark:text-slate-500 dark:hover:text-slate-300"
+            >
+              重新查看新手欢迎引导 →
+            </button>
+          </div>
+        </div>
       ) : filteredDocs.length === 0 ? (
         <div className="py-20 text-center">
           <p className="text-sm text-slate-500 dark:text-slate-400">
@@ -747,7 +837,7 @@ export default function LibraryView({
         createPortal(
           <div
             data-multiselect-keep="true"
-            className={`fixed bottom-6 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/85 bg-white/72 p-1.5 pl-4 shadow-[0_12px_36px_-8px_rgba(15,23,42,0.14),0_2px_10px_rgba(15,23,42,0.05)] ring-1 ring-slate-900/[0.06] backdrop-blur-2xl backdrop-saturate-150 transition-all duration-260 ease-[cubic-bezier(0.32,0.72,0,1)] will-change-transform dark:border-white/[0.12] dark:bg-[#141822]/72 dark:shadow-[0_16px_42px_-8px_rgba(0,0,0,0.65)] dark:ring-black/40 ${
+            className={`fixed bottom-[calc(1.5rem+var(--safe-bottom))] left-1/2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/85 bg-white/72 p-1.5 pl-4 shadow-[0_12px_36px_-8px_rgba(15,23,42,0.14),0_2px_10px_rgba(15,23,42,0.05)] ring-1 ring-slate-900/[0.06] backdrop-blur-2xl backdrop-saturate-150 transition-all duration-260 ease-[cubic-bezier(0.32,0.72,0,1)] will-change-transform dark:border-white/[0.12] dark:bg-[#141822]/72 dark:shadow-[0_16px_42px_-8px_rgba(0,0,0,0.65)] dark:ring-black/40 ${
               bottomBarAnim.visible
                 ? 'translate-y-0 scale-100 opacity-100'
                 : 'pointer-events-none translate-y-5 scale-95 opacity-0'

@@ -82,7 +82,10 @@ export default function ReaderToolbar({
   const arcActive = isWide && sidebarOpen;
 
   return (
-    <header className="relative z-20 flex h-13 shrink-0 items-center justify-between gap-2 overflow-hidden px-3 pr-2.5">
+    <header
+      style={{ height: 'calc(3.25rem + var(--safe-top))' }}
+      className="relative z-20 flex shrink-0 items-center justify-between gap-2 overflow-hidden px-3 pr-2.5 pt-[var(--safe-top)]"
+    >
       {/*
         独立 GPU 毛玻璃背景层(左侧留出 480px 出血余量):
         - AI 助读收起时紧贴窗口右上角呈直角(0px);

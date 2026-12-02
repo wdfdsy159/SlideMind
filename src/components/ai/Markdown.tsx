@@ -319,7 +319,7 @@ function SvgDiagramBlock({ code }: { code: string }) {
         safeSvg &&
         createPortal(
           <div
-            className="sm-backdrop-enter fixed inset-0 z-[100] flex flex-col bg-slate-950/80 p-4 backdrop-blur-sm"
+            className="sm-backdrop-enter fixed inset-0 z-[100] flex flex-col bg-slate-950/80 px-4 pt-[max(1rem,var(--safe-top))] pb-[max(1rem,var(--safe-bottom))] backdrop-blur-sm"
             role="dialog"
             aria-modal="true"
             aria-label="SVG 图形放大预览"

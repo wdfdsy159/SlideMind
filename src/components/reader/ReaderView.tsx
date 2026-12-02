@@ -934,7 +934,7 @@ export default function ReaderView({
         {cropError && (
           <div
             role="alert"
-            className="sm-float-enter absolute top-16 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-rose-200 bg-rose-50/95 px-4 py-2 text-xs font-medium text-rose-700 shadow-lg backdrop-blur-md dark:border-rose-900/60 dark:bg-rose-950/90 dark:text-rose-300"
+            className="sm-float-enter absolute top-[calc(4rem+var(--safe-top))] left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-rose-200 bg-rose-50/95 px-4 py-2 text-xs font-medium text-rose-700 shadow-lg backdrop-blur-md dark:border-rose-900/60 dark:bg-rose-950/90 dark:text-rose-300"
           >
             <IconAlert size={14} />
             <span>裁剪失败：{cropError}</span>
@@ -997,7 +997,7 @@ export default function ReaderView({
               ? `h-full overflow-hidden rounded-2xl border border-slate-200/85 shadow-[0_8px_28px_-8px_rgba(15,23,42,0.1)] will-change-[transform,opacity] dark:border-white/[0.08] dark:shadow-[0_12px_36px_-8px_rgba(0,0,0,0.5)] ${
                   sidebarOpen ? 'pointer-events-auto' : 'pointer-events-none'
                 }`
-              : `absolute right-0 top-0 h-full w-[88%] max-w-[440px] shadow-2xl transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] will-change-transform ${
+              : `absolute right-0 top-0 h-full w-[88%] max-w-[440px] bg-white pt-[var(--safe-top)] pb-[var(--safe-bottom)] shadow-2xl transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] will-change-transform dark:bg-[#11141c] ${
                   sidebarOpen ? 'translate-x-0' : 'translate-x-full'
                 }`
           }

@@ -17,6 +17,7 @@ import {
   buildModelsUrl,
   type ApiConfig,
 } from './config';
+import { resolveThinkingParams } from './thinking';
 import { consumeSseStream } from './stream';
 
 /** 估算中英文混合文本的 token 数量(服务端未返回 usage 时的回退统计) */
@@ -361,25 +362,34 @@ export async function streamChatCompletion(options: StreamChatOptions): Promise<
   };
 
   const url = buildChatCompletionsUrl(config.baseUrl);
-  // 首包连接超时 60s(拿到响应头后立即清除,不限制后续流式输出总时长)
-  const req = createTimeoutSignal(signal, 60000);
-  let res: Response;
-  try {
-    res = await fetch(url, {
+  const thinking = resolveThinkingParams(config, model);
+  const basePayload: Record<string, unknown> = {
+    model: model ?? config.model,
+    messages,
+    stream: true,
+    ...(temperature !== undefined ? { temperature } : {}),
+  };
+  const payloadWithThinking: Record<string, unknown> = thinking.hasExtraParams
+    ? { ...thinking.params, ...basePayload }
+    : basePayload;
+
+  const sendFetch = async (payload: Record<string, unknown>, reqSignal: AbortSignal) =>
+    fetch(url, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${config.apiKey}`,
         Accept: 'text/event-stream',
       },
-      body: JSON.stringify({
-        model: model ?? config.model,
-        messages,
-        stream: true,
-        ...(temperature !== undefined ? { temperature } : {}),
-      }),
-      signal: req.signal,
+      body: JSON.stringify(payload),
+      signal: reqSignal,
     });
+
+  // 首包连接超时 60s(拿到响应头后立即清除,不限制后续流式输出总时长)
+  let req = createTimeoutSignal(signal, 60000);
+  let res: Response;
+  try {
+    res = await sendFetch(payloadWithThinking, req.signal);
     req.clearTimer();
   } catch (e) {
     const timedOut = req.isTimedOut();
@@ -397,6 +407,31 @@ export async function streamChatCompletion(options: StreamChatOptions): Promise<
       return nativeStreamFallback(options);
     }
     rethrowAsApiError(e);
+  }
+
+  // 若附带了思考/自定义透传参数且服务端报 400（非纯文本模型不支持识图），自动去掉思考参数重试一次
+  if (!res.ok && res.status === 400 && thinking.hasExtraParams) {
+    const firstErr = await toApiError(res);
+    if (isVisionUnsupportedError(firstErr)) {
+      req.cleanup();
+      throw firstErr;
+    }
+    req.cleanup();
+    req = createTimeoutSignal(signal, 60000);
+    try {
+      res = await sendFetch(basePayload, req.signal);
+      req.clearTimer();
+    } catch (e) {
+      const timedOut = req.isTimedOut();
+      req.cleanup();
+      if (timedOut) {
+        throw new ApiError('连接接口超时(60s 内未收到响应),请检查网络或网关状态', undefined, 'timeout');
+      }
+      if (signal?.aborted || (e instanceof Error && e.name === 'AbortError')) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      rethrowAsApiError(e);
+    }
   }
 
   try {
@@ -545,24 +580,51 @@ async function nativeStreamFallback(options: StreamChatOptions): Promise<string>
   const { config, messages, onDelta, onReasoningDelta, onStats, signal, temperature, model } = options;
   const startedAt = Date.now();
   const promptEst = estimateMessagesPromptTokens(messages);
-  const payload = {
+  const thinking = resolveThinkingParams(config, model);
+  const basePayload: Record<string, unknown> = {
     model: model ?? config.model,
     messages,
     stream: false,
     ...(temperature !== undefined ? { temperature } : {}),
   };
-  const json = (await nativePostJson(
-    buildChatCompletionsUrl(config.baseUrl),
-    config.apiKey,
-    payload,
-    // 深度推理模型非流式可能耗时较长
-    300000,
-    signal,
-  )) as {
+  const payloadWithThinking: Record<string, unknown> = thinking.hasExtraParams
+    ? { ...thinking.params, ...basePayload }
+    : basePayload;
+
+  type NativeChatResponse = {
     error?: { message?: string };
     usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
     choices?: Array<{ message?: { content?: unknown; reasoning_content?: unknown; reasoning?: unknown } }>;
   } | null;
+
+  let json: NativeChatResponse;
+  try {
+    json = (await nativePostJson(
+      buildChatCompletionsUrl(config.baseUrl),
+      config.apiKey,
+      payloadWithThinking,
+      // 深度推理模型非流式可能耗时较长
+      300000,
+      signal,
+    )) as NativeChatResponse;
+  } catch (e) {
+    if (
+      thinking.hasExtraParams &&
+      e instanceof ApiError &&
+      e.status === 400 &&
+      !isVisionUnsupportedError(e)
+    ) {
+      json = (await nativePostJson(
+        buildChatCompletionsUrl(config.baseUrl),
+        config.apiKey,
+        basePayload,
+        300000,
+        signal,
+      )) as NativeChatResponse;
+    } else {
+      throw e;
+    }
+  }
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   if (json?.error?.message) throw new ApiError(json.error.message, undefined, 'parse');
   const msgObj = json?.choices?.[0]?.message;

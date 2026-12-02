@@ -1,9 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import SettingsModal from './components/settings/SettingsModal';
 import LibraryView from './components/library/LibraryView';
+import WelcomeModal from './components/onboarding/WelcomeModal';
 import Modal from './components/common/Modal';
 import PasswordDialog from './components/common/PasswordDialog';
 import {
+  IconBookOpen,
   IconBrand,
   IconMoon,
   IconPlus,
@@ -16,6 +18,12 @@ import {
 import { isApiConfigComplete, loadApiConfig } from './lib/api/config';
 import { isDocxFile } from './lib/docx/isDocx';
 import { dispatchBackStack } from './lib/backStack';
+import {
+  ensureBuiltinGuideDoc,
+  hasCompletedWelcome,
+  markWelcomeCompleted,
+  seedBuiltinGuideIfNeeded,
+} from './lib/onboarding/guideDoc';
 import { prewarmPageSnapshots } from './db/documentRepo';
 import { useTheme } from './hooks/useTheme';
 import { useAnimatedPresence } from './hooks/useAnimatedPresence';
@@ -55,6 +63,7 @@ function computeCardTransform(rect: RectBox | null): string {
  */
 export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [welcomeOpen, setWelcomeOpen] = useState(() => !hasCompletedWelcome());
   const [openDocId, setOpenDocId] = useState<string | null>(null);
   const [readerPhase, setReaderPhase] = useState<ReaderPhase>('closed');
   const [readerOriginRect, setReaderOriginRect] = useState<RectBox | null>(null);
@@ -76,9 +85,12 @@ export default function App() {
 
   const dragOverlayAnim = useAnimatedPresence(draggingOver, 180);
 
-  // 首屏书库稳定后在浏览器空闲时预加载阅读器代码分包与快照热缓存,兼顾秒开书库与秒进文档
+  // 首屏书库稳定后在浏览器空闲时预加载阅读器代码分包、快照热缓存与首次启动内置使用指南
   useEffect(() => {
     void prewarmPageSnapshots();
+    void seedBuiltinGuideIfNeeded().catch(() => {
+      /* 静默忽略，用户仍可随时手动打开使用指南 */
+    });
     const win = window as Window & {
       requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
       cancelIdleCallback?: (id: number) => void;
@@ -248,6 +260,22 @@ export default function App() {
     setApiConfigured(isApiConfigComplete(loadApiConfig()));
   };
 
+  const handleCloseWelcome = useCallback(() => {
+    markWelcomeCompleted();
+    setWelcomeOpen(false);
+  }, []);
+
+  const handleOpenGuideDoc = useCallback(async () => {
+    try {
+      const docId = await ensureBuiltinGuideDoc();
+      const cardEl = document.querySelector(`[data-doc-id="${CSS.escape(docId)}"]`);
+      const rect = cardEl ? cardEl.getBoundingClientRect() : undefined;
+      handleOpenDoc(docId, rect);
+    } catch (e) {
+      pushToast(`打开使用指南失败：${e instanceof Error ? e.message : String(e)}`);
+    }
+  }, [handleOpenDoc, pushToast]);
+
   // 接管安卓系统返回键/手势:优先交由全局返回拦截栈(所有 Modal/子弹窗/SVG灯箱),再退出文档或退出多选
   const backStateRef = useRef({
     openDocId,
@@ -378,8 +406,8 @@ export default function App() {
         className="min-h-full"
         style={libraryLayerStyle}
       >
-        {/* 极简毛玻璃顶栏 */}
-        <header className="sticky top-0 z-20 border-b border-slate-200/70 bg-[#f8f9fb]/80 backdrop-blur-xl dark:border-white/[0.06] dark:bg-[#0b0d12]/80">
+        {/* 极简毛玻璃顶栏（顶部避让手机状态栏/刘海安全区） */}
+        <header className="sticky top-0 z-20 border-b border-slate-200/70 bg-[#f8f9fb]/80 pt-[var(--safe-top)] backdrop-blur-xl dark:border-white/[0.06] dark:bg-[#0b0d12]/80">
           <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
             {/* 品牌标识 */}
             <div className="flex shrink-0 items-center gap-2.5">
@@ -418,6 +446,17 @@ export default function App() {
                   </button>
                 )}
               </div>
+
+              {/* 新手引导与使用指南入口 */}
+              <button
+                type="button"
+                onClick={() => setWelcomeOpen(true)}
+                aria-label="新手引导与使用指南"
+                title="新手引导与使用指南"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-slate-200/90 bg-white/80 text-slate-600 transition-all duration-200 hover:border-slate-300 hover:bg-white hover:text-slate-900 active:scale-[0.95] dark:border-white/[0.08] dark:bg-white/[0.04] dark:text-slate-300 dark:hover:bg-white/[0.08] dark:hover:text-white"
+              >
+                <IconBookOpen size={16} />
+              </button>
 
               {/* 主题切换 */}
               <button
@@ -482,6 +521,10 @@ export default function App() {
             onOpenDoc={handleOpenDoc}
             onTriggerImport={() => fileInputRef.current?.click()}
             onNotify={pushToast}
+            apiConfigured={apiConfigured}
+            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenGuideDoc={() => void handleOpenGuideDoc()}
+            onOpenWelcome={() => setWelcomeOpen(true)}
             searchQuery={searchQuery}
             onClearSearch={() => setSearchQuery('')}
             multiSelect={multiSelect}
@@ -500,7 +543,10 @@ export default function App() {
           <Suspense
             fallback={
               <div className="flex h-full flex-col bg-[#eef0f4] dark:bg-[#0b0d12]">
-                <div className="h-13 border-b border-slate-200/75 bg-white/85 dark:border-white/[0.06] dark:bg-[#11141c]/85" />
+                <div
+                  style={{ height: 'calc(3.25rem + var(--safe-top))' }}
+                  className="border-b border-slate-200/75 bg-white/85 pt-[var(--safe-top)] dark:border-white/[0.06] dark:bg-[#11141c]/85"
+                />
                 <div className="flex flex-1 items-center justify-center p-8">
                   <div className="h-[72%] w-full max-w-xl rounded-xl bg-white/70 shadow-xs sm-shimmer dark:bg-white/[0.03]" />
                 </div>
@@ -541,6 +587,15 @@ export default function App() {
       )}
 
       <SettingsModal open={settingsOpen} onClose={handleSettingsClosed} />
+
+      <WelcomeModal
+        open={welcomeOpen}
+        apiConfigured={apiConfigured}
+        onClose={handleCloseWelcome}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenGuideDoc={() => void handleOpenGuideDoc()}
+        onTriggerImport={() => fileInputRef.current?.click()}
+      />
 
       <PasswordDialog
         open={passwordFile !== null}
@@ -612,7 +667,7 @@ function ImportErrorDialog({
 function ToastStack({ toasts }: { toasts: Array<{ id: number; text: string }> }) {
   if (toasts.length === 0) return null;
   return (
-    <div className="pointer-events-none fixed bottom-5 right-5 z-50 flex max-w-xs flex-col gap-2">
+    <div className="pointer-events-none fixed right-5 bottom-[calc(1.25rem+var(--safe-bottom))] z-50 flex max-w-xs flex-col gap-2">
       {toasts.map((toast) => (
         <div
           key={toast.id}

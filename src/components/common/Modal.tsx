@@ -57,7 +57,7 @@ export default function Modal({
 
   return createPortal(
     <div
-      className={`fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-xs transition-opacity duration-220 ease-out ${
+      className={`fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 px-4 pt-[max(1rem,var(--safe-top))] pb-[max(1rem,var(--safe-bottom))] backdrop-blur-xs transition-opacity duration-220 ease-out ${
         visible ? 'opacity-100' : 'pointer-events-none opacity-0'
       }`}
       role={role}

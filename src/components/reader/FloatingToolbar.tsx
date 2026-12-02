@@ -44,7 +44,7 @@ export default function FloatingToolbar({ tool, onChange }: FloatingToolbarProps
 
   return (
     <div
-      className="sm-float-enter absolute bottom-5 left-1/2 z-20 flex -translate-x-1/2 items-center rounded-full border border-slate-200/80 bg-white/88 p-1 shadow-[0_12px_32px_-8px_rgba(15,23,42,0.18)] backdrop-blur-xl dark:border-white/[0.1] dark:bg-[#161922]/90 dark:shadow-[0_16px_40px_-8px_rgba(0,0,0,0.65)]"
+      className="sm-float-enter absolute bottom-[calc(1.25rem+var(--safe-bottom))] left-1/2 z-20 flex -translate-x-1/2 items-center rounded-full border border-slate-200/80 bg-white/88 p-1 shadow-[0_12px_32px_-8px_rgba(15,23,42,0.18)] backdrop-blur-xl dark:border-white/[0.1] dark:bg-[#161922]/90 dark:shadow-[0_16px_40px_-8px_rgba(0,0,0,0.65)]"
       role="toolbar"
       aria-label="圈选与浏览模式切换"
     >
