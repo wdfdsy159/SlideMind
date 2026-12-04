@@ -1,9 +1,15 @@
 # SlideMind 开发进度与版本日志
 
 > **维护规范**：每完成一个阶段或重要功能迭代，同步更新本文件与 [ARCHITECTURE.md](./ARCHITECTURE.md)。
-> 更新日期：2026-12-02 · 当前版本：**v1.0.3（优化阅读器 UI 与深度修复缩放跳屏问题，已同步 Android 工程并发布固定签名 Release APK）**
+> 更新日期：2026-12-04 · 当前版本：**v1.1.0（新增高亮显示、自由涂写批注、AI 闪卡与测验及批注/闪卡导出，同步更新新手引导与 README，已发布固定签名 Release APK）**
 
 ---
+
+## v1.1.0 更新记录（2026-12-04）
+
+- ✅ **高亮显示与自由涂写批注**（`AnnotationOverlay.tsx` / `AnnotationMenu.tsx` / `AnnotationListPanel.tsx` / `annotationRepo.ts` / `coords.ts` / `annotationExport.ts`）：支持 PDF/DOCX 荧光笔高亮、自由手写涂写、批注侧栏列表定位、本地 Dexie 持久化与批注导出；
+- ✅ **AI 闪卡与测验学习闭环**（`FlashcardPanel.tsx` / `cardGenerator.ts` / `cardSetParse.ts` / `cardRepo.ts` / `cardExport.ts`）：支持基于文档自动生成记忆闪卡与自测题、卡片翻转复习与闪卡导出；
+- ✅ **阅读器顶栏与引导升级**（`ReaderToolbar.tsx` / `FloatingToolbar.tsx` / `WelcomeModal.tsx` / `guideDoc.ts`）：优化顶栏紧凑布局与侧栏切换动画，更新新手引导弹窗及内置 5 页使用指南。
 
 ## v1.0.3 更新记录（2026-12-02）
 
