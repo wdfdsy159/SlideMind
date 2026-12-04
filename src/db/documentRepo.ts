@@ -4,6 +4,7 @@
  * 便于维护事务一致性(尤其是级联删除)与后续缓存/分页策略。
  */
 import { db } from './database';
+import { generateId } from '../lib/id';
 import type {
   AnalysisRecord,
   AnalysisStatus,
@@ -51,7 +52,7 @@ export interface AddDocumentInput {
 export async function addDocumentWithFile(input: AddDocumentInput): Promise<string> {
   const now = Date.now();
   const doc: DocumentRecord = {
-    id: input.id ?? crypto.randomUUID(),
+    id: input.id ?? generateId(),
     name: input.name,
     size: input.size,
     pageCount: input.pageCount,
@@ -162,7 +163,7 @@ export async function createFolder(name: string): Promise<FolderRecord> {
   const trimmed = name.trim();
   if (!trimmed) throw new Error('分类夹名称不能为空');
   const record: FolderRecord = {
-    id: crypto.randomUUID(),
+    id: generateId(),
     name: trimmed,
     createdAt: Date.now(),
   };
@@ -313,7 +314,7 @@ export function listMultiDocMessages(): Promise<MessageRecord[]> {
 /* ==================== 级联删除(删除功能核心) ==================== */
 
 /**
- * 彻底删除一份文档:单事务内清理其在全部 6 张表中的数据,
+ * 彻底删除一份文档:单事务内清理其在全部 9 张表中的数据,
  * 释放 IndexedDB 空间。UI 层调用前必须先做二次确认。
  * 事务保证"要么全删干净,要么整体回滚",不会出现半删状态。
  */
@@ -329,6 +330,8 @@ export async function deleteDocumentCascade(docId: string): Promise<void> {
       db.pageTexts,
       db.analyses,
       db.messages,
+      db.annotations,
+      db.cards,
     ],
     async () => {
       await Promise.all([
@@ -340,6 +343,8 @@ export async function deleteDocumentCascade(docId: string): Promise<void> {
         db.pageTexts.where('docId').equals(docId).delete(),
         db.analyses.delete(docId),
         db.messages.where('docId').equals(docId).delete(),
+        db.annotations.where('docId').equals(docId).delete(),
+        db.cards.where('docId').equals(docId).delete(),
       ]);
     },
   );

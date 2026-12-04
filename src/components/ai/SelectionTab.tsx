@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { appendMessage, getPageTexts, listSelectionMessages } from '../../db/documentRepo';
+import { generateId } from '../../lib/id';
 import type { MessageRecord, StreamUsageStats } from '../../types/database';
 import { isApiConfigComplete, loadApiConfig } from '../../lib/api/config';
 import {
@@ -119,7 +120,7 @@ export default function SelectionTab({
     // 发送新消息时恢复底部自动跟随
     pinToBottom();
 
-    const sessionId = crypto.randomUUID();
+    const sessionId = generateId();
     const controller = new AbortController();
     abortRef.current = controller;
     let finalStats: StreamUsageStats | null = null;

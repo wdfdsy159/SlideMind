@@ -351,3 +351,70 @@ export function IconBookOpen(props: IconProps) {
     </Base>
   );
 }
+
+/** 荧光笔(矩形高亮) */
+export function IconHighlight(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="m9 11-6 6v3h9l3-3" />
+      <path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4" />
+    </Base>
+  );
+}
+
+/** 手写笔(墨迹) */
+export function IconPen(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
+      <path d="m15 5 4 4" />
+    </Base>
+  );
+}
+
+/** 橡皮擦(按条删除批注) */
+export function IconEraser(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" />
+      <path d="M22 21H7" />
+      <path d="m5 11 9 9" />
+    </Base>
+  );
+}
+
+/** 列表(批注列表入口) */
+export function IconList(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="M3 12h.01" />
+      <path d="M3 18h.01" />
+      <path d="M3 6h.01" />
+      <path d="M8 12h13" />
+      <path d="M8 18h13" />
+      <path d="M8 6h13" />
+    </Base>
+  );
+}
+
+/** 下载(批注导出) */
+export function IconDownload(props: IconProps) {
+  return (
+    <Base {...props}>
+      <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+      <polyline points="7 10 12 15 17 10" />
+      <line x1="12" x2="12" y1="15" y2="3" />
+    </Base>
+  );
+}
+
+/** 更多(水平三点) */
+export function IconMoreHorizontal(props: IconProps) {
+  return (
+    <Base {...props}>
+      <circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none" />
+      <circle cx="19" cy="12" r="1.25" fill="currentColor" stroke="none" />
+      <circle cx="5" cy="12" r="1.25" fill="currentColor" stroke="none" />
+    </Base>
+  );
+}

@@ -6,11 +6,55 @@
  */
 import { db } from '../db/database';
 import { importPdfBlob } from './pdf/importPdf';
+import { importDocxBlob } from './docx/docx';
 import { loadApiConfig } from './api/config';
 import { streamChatCompletion } from './api/client';
 
+const DEV_FIXTURES_SEEDED_KEY = 'slidemind.devFixturesSeeded.v2';
+
+/** DEV 模式首次打开时自动往书库预置一份测试 PDF（含旋转页）与一份测试 Word，方便平板直接体验 */
+async function seedDevFixturesOnce(): Promise<void> {
+  try {
+    if (localStorage.getItem(DEV_FIXTURES_SEEDED_KEY) === '1') return;
+  } catch {
+    return;
+  }
+  const existingNames = new Set((await db.documents.toArray()).map((d) => d.name));
+  let allOk = true;
+
+  if (!existingNames.has('批注测试样本（含旋转页）.pdf')) {
+    try {
+      const res = await fetch('/fixtures/annotation-demo.pdf');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      await importPdfBlob('批注测试样本（含旋转页）.pdf', await res.blob());
+    } catch (err) {
+      allOk = false;
+      console.error('[SlideMind] 预置测试 PDF 失败:', err);
+    }
+  }
+  if (!existingNames.has('Word 测试文档.docx')) {
+    try {
+      const res = await fetch('/fixtures/sample.docx');
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      await importDocxBlob('Word 测试文档.docx', await res.blob());
+    } catch (err) {
+      allOk = false;
+      console.error('[SlideMind] 预置测试 Word 失败:', err);
+    }
+  }
+  if (allOk) {
+    try {
+      localStorage.setItem(DEV_FIXTURES_SEEDED_KEY, '1');
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
 export function installDebugBridge(): void {
   if (!import.meta.env.DEV) return;
+
+  void seedDevFixturesOnce();
 
   Object.assign(window, {
     __slidemind: {
@@ -22,6 +66,7 @@ export function installDebugBridge(): void {
         return importPdfBlob(name, await res.blob());
       },
       importPdfBlob,
+      importDocxBlob,
       /** 用当前已保存配置发一次流式问答,返回完整回答(控制台同步打印增量) */
       streamChat: (prompt: string) =>
         streamChatCompletion({
@@ -38,8 +83,9 @@ export function installDebugBridge(): void {
         pageTexts: await db.pageTexts.where('docId').equals(docId).count(),
         analyses: (await db.analyses.get(docId)) ? 1 : 0,
         messages: await db.messages.where('docId').equals(docId).count(),
+        annotations: await db.annotations.where('docId').equals(docId).count(),
       }),
     },
   });
-  console.info('[SlideMind] 调试桥已挂载:window.__slidemind(importPdfFromUrl / importPdfBlob / streamChat / countsFor / db)');
+  console.info('[SlideMind] 调试桥已挂载:window.__slidemind(importPdfFromUrl / importPdfBlob / importDocxBlob / streamChat / countsFor / db)');
 }

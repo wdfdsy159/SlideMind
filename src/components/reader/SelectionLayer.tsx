@@ -2,8 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 
 /** 圈选防误触最小宽高阈值(CSS 像素):小于此值判定为轻点误触,直接取消选区 */
 const MIN_SELECTION_SIZE_PX = 20;
+/** 高亮防误触最小宽高阈值(CSS 像素):允许标出较矮的单行文字(80%~100% 缩放下单行常为 10~14px) */
+const MIN_HIGHLIGHT_WIDTH_PX = 10;
+const MIN_HIGHLIGHT_HEIGHT_PX = 6;
 
-export type SelectionTool = 'browse' | 'rect' | 'lasso';
+export type SelectionTool = 'browse' | 'rect' | 'lasso' | 'highlight' | 'ink' | 'eraser';
 
 export interface CropRectCss {
   x: number;
@@ -17,6 +20,17 @@ export interface CropRectCss {
 interface SelectionLayerProps {
   tool: SelectionTool;
   onSelectionComplete: (rect: CropRectCss) => void;
+  /**
+   * 批注高亮完成回调(与 AI 圈选的 onSelectionComplete 严格分开):
+   *  tool === 'highlight' 松手后调这里,传回相对当前页的 CSS 坐标矩形,
+   *  由调用方换算成基准视口坐标再落库;绝不触发 AI 提问。
+   *  ink / eraser 不走本层,由上方的 AnnotationOverlay 处理。
+   */
+  onAnnotationComplete?: (rect: CropRectCss) => void;
+  /** 高亮拖拽预览颜色 */
+  highlightColor?: string;
+  /** 旋转页等不支持批注的页面上禁用 highlight 拖拽 */
+  highlightDisabled?: boolean;
 }
 
 type Preview =
@@ -34,6 +48,9 @@ type Preview =
 export default function SelectionLayer({
   tool,
   onSelectionComplete,
+  onAnnotationComplete,
+  highlightColor = '#FACC15',
+  highlightDisabled = false,
 }: SelectionLayerProps) {
   const layerRef = useRef<HTMLDivElement>(null);
   const activePointerIdRef = useRef<number | null>(null);
@@ -86,8 +103,16 @@ export default function SelectionLayer({
   const handlePointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0) return;
 
-    // 仅在框选/套索模式下绘制选区;浏览模式下放行手指与触控笔,避免误出选区方框
-    if (tool === 'browse') return;
+    // 仅在框选/套索/高亮模式下绘制;浏览模式下放行手指与触控笔,避免误出选区方框;
+    // ink / eraser 由上方的 AnnotationOverlay 接管,旋转页上禁用高亮拖拽
+    if (
+      tool === 'browse' ||
+      tool === 'ink' ||
+      tool === 'eraser' ||
+      (tool === 'highlight' && highlightDisabled)
+    ) {
+      return;
+    }
 
     // 已有活跃绘制指针时(如触控笔绘制中途手掌触屏),忽略副指针
     if (activePointerIdRef.current !== null) return;
@@ -159,7 +184,16 @@ export default function SelectionLayer({
     }
     drawPathRef.current = [];
     clearPreviewNow();
-    if (!rect || rect.w < MIN_SELECTION_SIZE_PX || rect.h < MIN_SELECTION_SIZE_PX) {
+    if (!rect) return;
+    // 高亮走批注回调落库,不触发 AI 圈选提问;支持较矮的单行高亮
+    if (tool === 'highlight') {
+      if (rect.w < MIN_HIGHLIGHT_WIDTH_PX || rect.h < MIN_HIGHLIGHT_HEIGHT_PX) {
+        return;
+      }
+      onAnnotationComplete?.(rect);
+      return;
+    }
+    if (rect.w < MIN_SELECTION_SIZE_PX || rect.h < MIN_SELECTION_SIZE_PX) {
       return;
     }
     onSelectionComplete(rect);
@@ -183,8 +217,17 @@ export default function SelectionLayer({
       ref={layerRef}
       className="absolute inset-0 z-10"
       style={{
-        touchAction: tool === 'browse' ? 'pan-x pan-y' : 'none',
-        cursor: tool === 'browse' ? 'default' : 'crosshair',
+        touchAction:
+          tool === 'browse' ||
+          tool === 'ink' ||
+          tool === 'eraser' ||
+          (tool === 'highlight' && highlightDisabled)
+            ? 'pan-x pan-y'
+            : 'none',
+        cursor:
+          tool === 'browse' || (tool === 'highlight' && highlightDisabled)
+            ? 'default'
+            : 'crosshair',
       }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
@@ -200,8 +243,9 @@ export default function SelectionLayer({
               y={preview.rect.y}
               width={preview.rect.w}
               height={preview.rect.h}
-              fill="rgba(79,70,229,0.10)"
-              stroke="#4f46e5"
+              fill={tool === 'highlight' ? highlightColor : 'rgba(79,70,229,0.10)'}
+              fillOpacity={tool === 'highlight' ? 0.35 : 1}
+              stroke={tool === 'highlight' ? highlightColor : '#4f46e5'}
               strokeWidth="1.5"
               rx="4"
             />

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { appendMessage, listMultiDocMessages } from '../../db/documentRepo';
+import { generateId } from '../../lib/id';
 import type { DocumentRecord, MessageRecord } from '../../types/database';
 import { isApiConfigComplete, loadApiConfig } from '../../lib/api/config';
 import { classifyApiError, streamChatCompletion } from '../../lib/api/client';
@@ -90,7 +91,7 @@ export default function MultiDocTaskDialog({ open, docs, onClose }: MultiDocTask
     }
 
     runningRef.current = true;
-    const sessionId = crypto.randomUUID();
+    const sessionId = generateId();
     setInstruction('');
     setRunning(true);
     setStreaming('');

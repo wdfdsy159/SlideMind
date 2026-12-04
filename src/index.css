@@ -135,6 +135,21 @@ body {
   }
 }
 
+@keyframes sm-annotation-flash {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.2;
+  }
+}
+
+/* 批注列表跳转后目标批注短暂闪烁定位 */
+.sm-annotation-flash {
+  animation: sm-annotation-flash 0.45s ease-in-out 3;
+}
+
 .sm-tab-enter {
   animation: sm-tab-in 200ms var(--ease-spring) both;
 }

@@ -1,0 +1,109 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R 6 0 R 7 0 R] /Count 5 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 13 0 R >> >> /Contents 8 0 R >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 13 0 R >> >> /Contents 9 0 R >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 13 0 R >> >> /Contents 10 0 R >>
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Rotate 90 /Resources << /Font << /F1 13 0 R >> >> /Contents 11 0 R >>
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 13 0 R >> >> /Contents 12 0 R >>
+endobj
+8 0 obj
+<< /Length 1190 >>
+stream
+BT /F1 20 Tf 64 736 Td (SlideMind Annotation Test PDF - Page 1) Tj ET
+0.85 0.88 0.92 RG 1 w 64 720 m 548 720 l S
+BT /F1 13 Tf 64 686 Td (1. Highlight Test: Drag across this single line of text to test short-height highlight.) Tj ET
+BT /F1 13 Tf 64 660 Td (2. Color Picker Test: Switch colors in the floating sub-bar above the bottom toolbar.) Tj ET
+BT /F1 13 Tf 64 634 Td (3. Ink Test: Switch to Pen tool, choose thickness \(thin/medium/thick\), and write here.) Tj ET
+BT /F1 13 Tf 64 608 Td (4. Tap Menu Test: Switch back to Browse mode, tap any highlight or ink to edit color/note.) Tj ET
+BT /F1 13 Tf 64 582 Td (5. Pinch Zoom Test: Zoom 80% <-> 200% and verify annotations stay aligned within 1px.) Tj ET
+BT /F1 13 Tf 64 556 Td (6. Dark Paper Filter: Toggle the top-right paper invert icon to check highlight contrast.) Tj ET
+BT /F1 13 Tf 64 530 Td () Tj ET
+BT /F1 13 Tf 64 504 Td (Sample paragraph for multi-line highlight and handwriting:) Tj ET
+BT /F1 13 Tf 64 478 Td (Gradient descent updates parameters iteratively along the negative gradient direction.) Tj ET
+BT /F1 13 Tf 64 452 Td (When learning rate is well-chosen, the objective function converges smoothly to a minimum.) Tj ET
+endstream
+endobj
+9 0 obj
+<< /Length 706 >>
+stream
+BT /F1 20 Tf 64 736 Td (Page 2 - Multi-Page Virtualization & Jump Test) Tj ET
+0.85 0.88 0.92 RG 1 w 64 720 m 548 720 l S
+BT /F1 13 Tf 64 686 Td (Try adding a highlight or ink stroke with a note on Page 2,) Tj ET
+BT /F1 13 Tf 64 660 Td (then open the top-right Annotation List panel and tap an item from Page 1 or Page 5.) Tj ET
+BT /F1 13 Tf 64 634 Td (The reader should jump to that page and briefly flash the target annotation.) Tj ET
+BT /F1 13 Tf 64 608 Td () Tj ET
+BT /F1 13 Tf 64 582 Td (Formula & Diagram Practice Area:) Tj ET
+BT /F1 13 Tf 64 556 Td (  L\(theta\) = \(1 / N\) * sum_i \( y_i - f\(x_i; theta\) \)^2) Tj ET
+BT /F1 13 Tf 64 530 Td (  theta_{t+1} = theta_t - eta * grad L\(theta_t\)) Tj ET
+endstream
+endobj
+10 0 obj
+<< /Length 524 >>
+stream
+BT /F1 20 Tf 64 736 Td (Page 3 - Eraser & Palm Rejection Test) Tj ET
+0.85 0.88 0.92 RG 1 w 64 720 m 548 720 l S
+BT /F1 13 Tf 64 686 Td (Draw 3 separate ink strokes close to each other in this area,) Tj ET
+BT /F1 13 Tf 64 660 Td (then switch to Eraser tool and tap ONE stroke.) Tj ET
+BT /F1 13 Tf 64 634 Td (Only the tapped stroke should be deleted; neighboring strokes must remain intact.) Tj ET
+BT /F1 13 Tf 64 608 Td () Tj ET
+BT /F1 13 Tf 64 582 Td (Try resting your palm while writing with a stylus on your tablet.) Tj ET
+endstream
+endobj
+11 0 obj
+<< /Length 417 >>
+stream
+BT /F1 20 Tf 64 736 Td (Page 4 - Rotated 90 deg \(Annotations Disabled in v1\)) Tj ET
+0.85 0.88 0.92 RG 1 w 64 720 m 548 720 l S
+BT /F1 13 Tf 64 686 Td (This page has /Rotate 90 in PDF metadata.) Tj ET
+BT /F1 13 Tf 64 660 Td (In v1, highlight / ink / eraser buttons should be disabled on this page) Tj ET
+BT /F1 13 Tf 64 634 Td (with a clear status toast when scrolling here while an annotation tool is active.) Tj ET
+endstream
+endobj
+12 0 obj
+<< /Length 397 >>
+stream
+BT /F1 20 Tf 64 736 Td (Page 5 - Export & Import JSON / Markdown Test) Tj ET
+0.85 0.88 0.92 RG 1 w 64 720 m 548 720 l S
+BT /F1 13 Tf 64 686 Td (Add a final highlight with a note on Page 5.) Tj ET
+BT /F1 13 Tf 64 660 Td (Open the Annotation List panel -> Export JSON / Export .md.) Tj ET
+BT /F1 13 Tf 64 634 Td (Delete an annotation, then Import JSON to verify deduplication and restoration.) Tj ET
+endstream
+endobj
+13 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+xref
+0 14
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000139 00000 n 
+0000000266 00000 n 
+0000000393 00000 n 
+0000000521 00000 n 
+0000000660 00000 n 
+0000000788 00000 n 
+0000002030 00000 n 
+0000002787 00000 n 
+0000003363 00000 n 
+0000003832 00000 n 
+0000004281 00000 n 
+trailer
+<< /Size 14 /Root 1 0 R >>
+startxref
+4352
+%%EOF

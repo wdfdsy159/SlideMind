@@ -1,12 +1,14 @@
 import Dexie, { type Table } from 'dexie';
 import type {
   AnalysisRecord,
+  Annotation,
   DocumentRecord,
   FolderRecord,
   MessageRecord,
   PdfBlobRecord,
   PageTextRecord,
   SnapshotRecord,
+  StudyCard,
   ThumbnailRecord,
 } from '../types/database';
 
@@ -37,6 +39,10 @@ export class SlideMindDB extends Dexie {
   analyses!: Table<AnalysisRecord, string>;
   /** 问答记录(圈选问答 / 全本分析会话) */
   messages!: Table<MessageRecord, number>;
+  /** 批注记录(矩形高亮 / 手写墨迹,按 [docId+page] 查询) */
+  annotations!: Table<Annotation, string>;
+  /** 学习卡片(闪卡 / 选择题 / 判断题,按 [docId+setId] 查询) */
+  cards!: Table<StudyCard, string>;
 
   constructor() {
     super('SlideMindDB');
@@ -72,6 +78,32 @@ export class SlideMindDB extends Dexie {
       pageTexts: '[docId+page], docId',
       analyses: 'docId',
       messages: '++id, docId, [docId+sessionId], createdAt',
+    });
+    // v4 新增 annotations 表:必须全量重声明 v3 的全部表,只声明 annotations
+    // 会导致 Dexie 在升级时删除未声明的旧表(文档/分析/对话全部丢失)。
+    this.version(4).stores({
+      documents: 'id, name, addedAt, analysisStatus, folderId',
+      folders: 'id, name, createdAt',
+      blobs: 'docId',
+      thumbnails: 'docId',
+      snapshots: 'docId',
+      pageTexts: '[docId+page], docId',
+      analyses: 'docId',
+      messages: '++id, docId, [docId+sessionId], createdAt',
+      annotations: 'id, docId, [docId+page], page, createdAt',
+    });
+    // v5 新增 cards 表:必须全量重声明 v4 的全部表(同 v4 的教训)。
+    this.version(5).stores({
+      documents: 'id, name, addedAt, analysisStatus, folderId',
+      folders: 'id, name, createdAt',
+      blobs: 'docId',
+      thumbnails: 'docId',
+      snapshots: 'docId',
+      pageTexts: '[docId+page], docId',
+      analyses: 'docId',
+      messages: '++id, docId, [docId+sessionId], createdAt',
+      annotations: 'id, docId, [docId+page], page, createdAt',
+      cards: 'id, docId, [docId+setId], setId, kind, createdAt',
     });
   }
 }

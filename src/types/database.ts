@@ -154,3 +154,87 @@ export interface MessageRecord {
   /** 创建时间戳(ms),写入时自动补 */
   createdAt: number;
 }
+
+/** 批注矩形(基准视口坐标:pdfjs scale=1 的 CSS 坐标,左上原点) */
+export interface AnnotationRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** 批注墨迹采样点(基准视口坐标,左上原点) */
+export interface AnnotationPoint {
+  x: number;
+  y: number;
+}
+
+/** 批注类型:v1 只做矩形高亮与手写墨迹 */
+export type AnnotationType = 'highlight' | 'ink';
+
+/**
+ * annotations 表:批注记录(与 documents 一对多)。
+ * 坐标铁律:一律存基准视口坐标(scale=1 的 CSS 坐标,左上原点);
+ * 绝不存 PDF 原始用户空间坐标(左下原点,直接存会上下镜像)。
+ */
+export interface Annotation {
+  id: string;
+  docId: string;
+  /** 页码,从 1 开始 */
+  page: number;
+  type: AnnotationType;
+  /** 颜色(hex,如 #FACC15) */
+  color: string;
+  /** highlight:矩形列表(基准视口坐标) */
+  rects?: AnnotationRect[];
+  /** ink:采样点折线(基准视口坐标) */
+  points?: AnnotationPoint[];
+  /** ink:线宽(页面坐标单位,渲染 CSS 线宽 = strokeWidth × scale) */
+  strokeWidth?: number;
+  /** 用户笔记(可选) */
+  note?: string;
+  /** 保存时页面基准宽(用于校验与后续迁移) */
+  pageWidth: number;
+  /** 保存时页面基准高 */
+  pageHeight: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** 卡片类型:v1 为闪卡 / 选择题 / 判断题 */
+export type CardKind = 'flashcard' | 'choice' | 'judgement';
+
+/**
+ * cards 表:学习卡片记录(与 documents 一对多)。
+ * 一批 = 一套题(setId 相同);只存 AI 返回的 JSON 校验后的结构化字段,
+ * 不把原文大段塞进卡片。
+ */
+export interface StudyCard {
+  id: string;
+  docId: string;
+  /** 同一批次生成的批次 id,一批 = 一套题 */
+  setId: string;
+  /** 批次名,如"全本测验 12/3" */
+  setName: string;
+  kind: CardKind;
+  /** 闪卡正面 / 选择题干 / 判断题干 */
+  front: string;
+  /** 闪卡背面答案 */
+  back?: string;
+  /** choice:4 项选项 */
+  options?: string[];
+  /** choice:正确答案下标 0-3 */
+  answerIndex?: number;
+  /** judgement:true/false */
+  answerBool?: boolean;
+  /** 解析 */
+  explanation?: string;
+  /** 出处页码(AI 给不出就留空,不硬编) */
+  sourcePage?: number;
+  /** 记得次数 */
+  knownCount: number;
+  /** 忘了 / 答错次数 */
+  wrongCount: number;
+  lastReviewedAt?: number;
+  createdAt: number;
+}

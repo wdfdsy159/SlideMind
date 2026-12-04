@@ -1,10 +1,34 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
 import { renderAsync } from 'docx-preview';
 import { IconAlert, IconX } from '../common/Icons';
 import { useZoomableViewport, type LiveResizeController } from '../../hooks/useZoomableViewport';
 import SelectionLayer, { type CropRectCss, type SelectionTool } from './SelectionLayer';
+import AnnotationOverlay, { type PendingInkStroke } from './AnnotationOverlay';
 import type { JumpRequest } from './PdfCanvas';
+import type { Annotation, AnnotationPoint } from '../../types/database';
+import {
+  addAnnotation,
+  applyEraseDiff,
+  DEFAULT_ERASER_SIZE,
+  DEFAULT_HIGHLIGHT_COLOR,
+  DEFAULT_INK_COLOR,
+  DEFAULT_INK_STROKE_WIDTH,
+  getAnnotationsByDoc,
+  type EraseDiffPayload,
+} from '../../db/annotationRepo';
+import { generateId } from '../../lib/id';
+import {
+  clampPageRect,
+  clampPageValue,
+  cssToPage,
+  eraseHighlightRectsBySegment,
+  erasePolylineBySegment,
+} from '../../lib/pdf/coords';
+
+const EMPTY_ANNOTATIONS: Annotation[] = [];
+const INK_SAMPLE_MIN_PX = 2.5;
 
 export interface DocxHeadingItem {
   id: string;
@@ -13,6 +37,7 @@ export interface DocxHeadingItem {
 }
 
 interface DocxViewerProps {
+  docId: string;
   blob: Blob;
   scale: number;
   scaleReady?: boolean;
@@ -22,6 +47,12 @@ interface DocxViewerProps {
   jumpRequest: JumpRequest | null;
   paperInverted: boolean;
   tool: SelectionTool;
+  highlightColor?: string;
+  inkColor?: string;
+  inkStrokeWidth?: number;
+  eraserSize?: number;
+  flashId?: string | null;
+  flashSeq?: number;
   scrollRef: MutableRefObject<HTMLDivElement | null>;
   resizeControllerRef?: MutableRefObject<LiveResizeController | null>;
   outlineOpen: boolean;
@@ -34,6 +65,7 @@ interface DocxViewerProps {
   onCloseOutline: () => void;
   onSelectionComplete: (el: HTMLElement, rect: CropRectCss, extraCss?: string) => void;
   onPinchCommit: (nextScale: number) => void;
+  onTapAnnotation: (ann: Annotation, clientX: number, clientY: number) => void;
 }
 
 /**
@@ -135,6 +167,7 @@ function extractDocxHeadings(root: HTMLElement): DocxHeadingItem[] {
  *  - 实时 scroll-spy 同步顶栏页码(1/N)并持久化滚动进度。
  */
 export default function DocxViewer({
+  docId,
   blob,
   scale,
   scaleReady = true,
@@ -144,6 +177,12 @@ export default function DocxViewer({
   jumpRequest,
   paperInverted,
   tool,
+  highlightColor = DEFAULT_HIGHLIGHT_COLOR,
+  inkColor = DEFAULT_INK_COLOR,
+  inkStrokeWidth = DEFAULT_INK_STROKE_WIDTH,
+  eraserSize = DEFAULT_ERASER_SIZE,
+  flashId = null,
+  flashSeq = 0,
   scrollRef,
   resizeControllerRef,
   outlineOpen,
@@ -156,6 +195,7 @@ export default function DocxViewer({
   onCloseOutline,
   onSelectionComplete,
   onPinchCommit,
+  onTapAnnotation,
 }: DocxViewerProps) {
   const hostRef = useRef<HTMLDivElement>(null);
   const styleRef = useRef<HTMLDivElement>(null);
@@ -381,6 +421,380 @@ export default function DocxViewer({
   const scaledWidth = Math.round(naturalSize.width * scale);
   const scaledHeight = Math.round(naturalSize.height * scale);
 
+  /* ==================== Word 批注：高亮 / 零闪烁手写 / 局部橡皮擦 ==================== */
+  const docAnnotations =
+    useLiveQuery(() => getAnnotationsByDoc(docId), [docId]) ?? EMPTY_ANNOTATIONS;
+
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const gestureLayerRef = useRef<HTMLDivElement | null>(null);
+  const activePointerIdRef = useRef<number | null>(null);
+  const strokeRef = useRef<AnnotationPoint[]>([]);
+  const inkRafRef = useRef(0);
+  const [liveInkSegments, setLiveInkSegments] = useState<AnnotationPoint[][] | undefined>(undefined);
+  const [pendingInkStrokes, setPendingInkStrokes] = useState<PendingInkStroke[]>([]);
+
+  const eraseOrigRef = useRef<Annotation[] | null>(null);
+  const eraseWorkRef = useRef<Annotation[] | null>(null);
+  const eraseChangedRef = useRef(false);
+  const lastErasePtRef = useRef<AnnotationPoint | null>(null);
+  const eraseCommittingRef = useRef(false);
+  const eraseRafRef = useRef(0);
+  const [erasingOverride, setErasingOverride] = useState<Annotation[] | null>(null);
+  const [eraserCursor, setEraserCursor] = useState<{ x: number; y: number } | null>(null);
+
+  // IndexedDB 回流后清理已落库的乐观墨迹 & 结束橡皮提交态
+  useEffect(() => {
+    const arrivedIds = new Set(docAnnotations.map((a) => a.id));
+    setPendingInkStrokes((prev) => {
+      if (prev.length === 0) return prev;
+      const next = prev.filter((s) => !arrivedIds.has(s.id));
+      return next.length === prev.length ? prev : next;
+    });
+    if (eraseCommittingRef.current) {
+      eraseCommittingRef.current = false;
+      setErasingOverride(null);
+    }
+  }, [docAnnotations]);
+
+  // 切换工具或文档时清理进行中状态
+  useEffect(() => {
+    activePointerIdRef.current = null;
+    strokeRef.current = [];
+    if (inkRafRef.current) {
+      cancelAnimationFrame(inkRafRef.current);
+      inkRafRef.current = 0;
+    }
+    setLiveInkSegments(undefined);
+    eraseOrigRef.current = null;
+    eraseWorkRef.current = null;
+    eraseChangedRef.current = false;
+    lastErasePtRef.current = null;
+    eraseCommittingRef.current = false;
+    if (eraseRafRef.current) {
+      cancelAnimationFrame(eraseRafRef.current);
+      eraseRafRef.current = 0;
+    }
+    setErasingOverride(null);
+    setEraserCursor(null);
+  }, [tool, docId]);
+
+  useEffect(() => {
+    return () => {
+      if (inkRafRef.current) cancelAnimationFrame(inkRafRef.current);
+      if (eraseRafRef.current) cancelAnimationFrame(eraseRafRef.current);
+    };
+  }, []);
+
+  /** 根据基准纵坐标 y 估算所属逻辑页码(1-based)，供批注列表分组与跳页使用 */
+  const resolveLogicalPage = useCallback(
+    (yPage: number): number => {
+      const sections = sectionElsRef.current;
+      const wrapper = wrapperRef.current;
+      if (sections.length > 1 && wrapper && scale > 0) {
+        const wRect = wrapper.getBoundingClientRect();
+        const yClient = wRect.top + yPage * scale;
+        for (let i = 0; i < sections.length; i++) {
+          const r = sections[i].getBoundingClientRect();
+          if (yClient <= r.bottom || i === sections.length - 1) {
+            return i + 1;
+          }
+        }
+      }
+      const total = Math.max(1, totalPagesRef.current);
+      if (naturalSize.height <= 0) return 1;
+      return Math.min(total, Math.max(1, Math.floor((yPage / naturalSize.height) * total) + 1));
+    },
+    [naturalSize.height, scale],
+  );
+
+  const handleHighlight = useCallback(
+    (rect: CropRectCss) => {
+      const clamped = clampPageRect(
+        {
+          x: cssToPage(rect.x, scale),
+          y: cssToPage(rect.y, scale),
+          w: cssToPage(rect.w, scale),
+          h: cssToPage(rect.h, scale),
+        },
+        naturalSize.width,
+        naturalSize.height,
+      );
+      if (clamped.w <= 0 || clamped.h <= 0) return;
+      void addAnnotation({
+        docId,
+        page: resolveLogicalPage(clamped.y + clamped.h / 2),
+        type: 'highlight',
+        color: highlightColor,
+        rects: [clamped],
+        pageWidth: naturalSize.width,
+        pageHeight: naturalSize.height,
+      }).catch((err) => {
+        console.error('[SlideMind] Word 保存高亮失败:', err);
+      });
+    },
+    [docId, scale, naturalSize, highlightColor, resolveLogicalPage],
+  );
+
+  const getPagePoint = (e: React.PointerEvent, clamp = true): AnnotationPoint => {
+    const rect = wrapperRef.current!.getBoundingClientRect();
+    const rawX = cssToPage(e.clientX - rect.left, scale);
+    const rawY = cssToPage(e.clientY - rect.top, scale);
+    if (!clamp) return { x: rawX, y: rawY };
+    return {
+      x: clampPageValue(rawX, naturalSize.width),
+      y: clampPageValue(rawY, naturalSize.height),
+    };
+  };
+
+  const scheduleInkRender = () => {
+    if (inkRafRef.current) return;
+    inkRafRef.current = requestAnimationFrame(() => {
+      inkRafRef.current = 0;
+      setLiveInkSegments([[...strokeRef.current]]);
+    });
+  };
+
+  const scheduleEraseRender = () => {
+    if (eraseRafRef.current) return;
+    eraseRafRef.current = requestAnimationFrame(() => {
+      eraseRafRef.current = 0;
+      if (eraseWorkRef.current) setErasingOverride([...eraseWorkRef.current]);
+    });
+  };
+
+  const applyEraseStep = (e0: AnnotationPoint, e1: AnnotationPoint) => {
+    const work = eraseWorkRef.current;
+    if (!work || work.length === 0) return;
+    const radiusPage = eraserSize / 2 / scale;
+    let changed = false;
+    const next: Annotation[] = [];
+
+    for (const ann of work) {
+      if (ann.type === 'ink' && ann.points && ann.points.length >= 2) {
+        const effRadius = radiusPage + (ann.strokeWidth ?? DEFAULT_INK_STROKE_WIDTH) / 2;
+        const res = erasePolylineBySegment(ann.points, e0, e1, effRadius);
+        if (!res.changed) {
+          next.push(ann);
+          continue;
+        }
+        changed = true;
+        if (res.pieces.length >= 1) {
+          next.push({ ...ann, points: res.pieces[0] });
+          const now = Date.now();
+          for (let i = 1; i < res.pieces.length; i++) {
+            next.push({
+              ...ann,
+              id: generateId(),
+              points: res.pieces[i],
+              createdAt: ann.createdAt,
+              updatedAt: now,
+            });
+          }
+        }
+      } else if (ann.type === 'highlight' && ann.rects && ann.rects.length > 0) {
+        const res = eraseHighlightRectsBySegment(ann.rects, e0, e1, radiusPage);
+        if (!res.changed) {
+          next.push(ann);
+          continue;
+        }
+        changed = true;
+        if (res.rects.length > 0) next.push({ ...ann, rects: res.rects });
+      } else {
+        next.push(ann);
+      }
+    }
+
+    if (changed) {
+      eraseChangedRef.current = true;
+      eraseWorkRef.current = next;
+      scheduleEraseRender();
+    }
+  };
+
+  const finishInk = () => {
+    const points = strokeRef.current;
+    strokeRef.current = [];
+    activePointerIdRef.current = null;
+    if (inkRafRef.current) {
+      cancelAnimationFrame(inkRafRef.current);
+      inkRafRef.current = 0;
+    }
+    if (points.length >= 2) {
+      const id = generateId();
+      setPendingInkStrokes((prev) => [
+        ...prev,
+        { id, points, color: inkColor, strokeWidth: inkStrokeWidth },
+      ]);
+      setLiveInkSegments(undefined);
+      void addAnnotation(
+        {
+          docId,
+          page: resolveLogicalPage(points[0].y),
+          type: 'ink',
+          color: inkColor,
+          points,
+          strokeWidth: inkStrokeWidth,
+          pageWidth: naturalSize.width,
+          pageHeight: naturalSize.height,
+        },
+        id,
+      ).catch((err) => {
+        console.error('[SlideMind] Word 保存墨迹失败:', err);
+      });
+    } else {
+      setLiveInkSegments(undefined);
+    }
+  };
+
+  const finishErase = () => {
+    activePointerIdRef.current = null;
+    lastErasePtRef.current = null;
+    setEraserCursor(null);
+    if (eraseRafRef.current) {
+      cancelAnimationFrame(eraseRafRef.current);
+      eraseRafRef.current = 0;
+    }
+    const orig = eraseOrigRef.current;
+    const finalWork = eraseWorkRef.current;
+    const didChange = eraseChangedRef.current;
+    eraseOrigRef.current = null;
+    eraseWorkRef.current = null;
+    eraseChangedRef.current = false;
+
+    if (!didChange || !orig || !finalWork) {
+      setErasingOverride(null);
+      return;
+    }
+
+    const origMap = new Map(orig.map((a) => [a.id, a]));
+    const finalMap = new Map(finalWork.map((a) => [a.id, a]));
+    const deletedIds: string[] = [];
+    const updated: EraseDiffPayload['updated'] = [];
+    const added: Annotation[] = [];
+
+    for (const a of orig) {
+      if (!finalMap.has(a.id)) deletedIds.push(a.id);
+    }
+    for (const a of finalWork) {
+      const prev = origMap.get(a.id);
+      if (!prev) {
+        added.push(a);
+      } else if (prev !== a) {
+        updated.push({
+          id: a.id,
+          patch: a.type === 'ink' ? { points: a.points } : { rects: a.rects },
+        });
+      }
+    }
+
+    eraseCommittingRef.current = true;
+    setErasingOverride(finalWork);
+    void applyEraseDiff({ deletedIds, updated, added }).catch((err) => {
+      console.error('[SlideMind] Word 擦除批注失败:', err);
+      eraseCommittingRef.current = false;
+      setErasingOverride(null);
+    });
+  };
+
+  const releaseCaptureSafe = (pointerId: number) => {
+    try {
+      if (gestureLayerRef.current?.hasPointerCapture(pointerId)) {
+        gestureLayerRef.current.releasePointerCapture(pointerId);
+      }
+    } catch {
+      /* ignore */
+    }
+  };
+
+  const handleGesturePointerDown = (e: React.PointerEvent) => {
+    if ((tool !== 'ink' && tool !== 'eraser') || e.button !== 0) return;
+    if (activePointerIdRef.current !== null || !wrapperRef.current) return;
+
+    e.preventDefault();
+    try {
+      gestureLayerRef.current?.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+    activePointerIdRef.current = e.pointerId;
+
+    if (tool === 'ink') {
+      strokeRef.current = [getPagePoint(e, true)];
+      scheduleInkRender();
+      return;
+    }
+
+    const baseList = erasingOverride ?? docAnnotations;
+    eraseOrigRef.current = baseList;
+    eraseWorkRef.current = [...baseList];
+    eraseChangedRef.current = false;
+    const pt = getPagePoint(e, false);
+    lastErasePtRef.current = pt;
+    setEraserCursor({ x: e.clientX, y: e.clientY });
+    applyEraseStep(pt, pt);
+  };
+
+  const handleGesturePointerMove = (e: React.PointerEvent) => {
+    if (e.pointerId !== activePointerIdRef.current || !wrapperRef.current) return;
+    if (tool === 'eraser') {
+      setEraserCursor({ x: e.clientX, y: e.clientY });
+      const cur = getPagePoint(e, false);
+      const prev = lastErasePtRef.current ?? cur;
+      lastErasePtRef.current = cur;
+      applyEraseStep(prev, cur);
+      return;
+    }
+    if (tool === 'ink') {
+      const cur = getPagePoint(e, true);
+      const prev = strokeRef.current[strokeRef.current.length - 1];
+      if (prev && Math.hypot(cur.x - prev.x, cur.y - prev.y) * scale < INK_SAMPLE_MIN_PX) {
+        return;
+      }
+      strokeRef.current.push(cur);
+      scheduleInkRender();
+    }
+  };
+
+  const handleGesturePointerUp = (e: React.PointerEvent) => {
+    if (e.pointerId !== activePointerIdRef.current) return;
+    releaseCaptureSafe(e.pointerId);
+    if (tool === 'eraser') {
+      if (wrapperRef.current) {
+        const cur = getPagePoint(e, false);
+        const prev = lastErasePtRef.current ?? cur;
+        applyEraseStep(prev, cur);
+      }
+      finishErase();
+      return;
+    }
+    if (tool === 'ink') {
+      if (wrapperRef.current) {
+        const cur = getPagePoint(e, true);
+        const prev = strokeRef.current[strokeRef.current.length - 1];
+        if (prev && Math.hypot(cur.x - prev.x, cur.y - prev.y) * scale >= 1) {
+          strokeRef.current.push(cur);
+        }
+      }
+      finishInk();
+    }
+  };
+
+  const handleGesturePointerCancel = (e: React.PointerEvent) => {
+    if (e.pointerId !== activePointerIdRef.current) return;
+    releaseCaptureSafe(e.pointerId);
+    if (tool === 'eraser') {
+      finishErase();
+      return;
+    }
+    activePointerIdRef.current = null;
+    strokeRef.current = [];
+    if (inkRafRef.current) {
+      cancelAnimationFrame(inkRafRef.current);
+      inkRafRef.current = 0;
+    }
+    setLiveInkSegments(undefined);
+  };
+
   return (
     <div className="relative flex min-h-0 flex-1 overflow-hidden">
       <div ref={styleRef} className="hidden" aria-hidden="true" />
@@ -458,7 +872,7 @@ export default function DocxViewer({
           scrollRef.current = el;
         }}
         onScroll={handleScroll}
-        className={`h-full min-w-0 flex-1 overflow-auto overscroll-contain bg-[#eef0f4] transition-opacity duration-150 dark:bg-[#0b0d12] ${
+        className={`relative isolate h-full min-w-0 flex-1 overflow-auto overscroll-contain bg-[#eef0f4] transition-opacity duration-150 dark:bg-[#0b0d12] ${
           restored ? 'opacity-100' : 'opacity-0'
         }`}
         style={{
@@ -477,6 +891,7 @@ export default function DocxViewer({
             </div>
           ) : (
             <div
+              ref={wrapperRef}
               className="relative shrink-0"
               style={{ width: scaledWidth, height: scaledHeight }}
             >
@@ -493,6 +908,8 @@ export default function DocxViewer({
               />
               <SelectionLayer
                 tool={tool}
+                highlightColor={highlightColor}
+                onAnnotationComplete={handleHighlight}
                 onSelectionComplete={(rect) => {
                   if (!hostRef.current) return;
                   const inv = scale > 0 ? 1 / scale : 1;
@@ -513,9 +930,57 @@ export default function DocxViewer({
                   onSelectionComplete(hostRef.current, unscaledRect, extraCss);
                 }}
               />
+              <AnnotationOverlay
+                annotations={docAnnotations}
+                erasingOverride={erasingOverride}
+                liveInkSegments={liveInkSegments}
+                pendingInkStrokes={pendingInkStrokes}
+                scale={scale}
+                baseSize={naturalSize}
+                paperInverted={paperInverted}
+                rotated={false}
+                tool={tool}
+                inkColor={inkColor}
+                inkStrokeWidth={inkStrokeWidth}
+                flashId={flashId}
+                flashSeq={flashSeq}
+                onTapAnnotation={onTapAnnotation}
+              />
             </div>
           )}
+
+          {/* 舞台级手写与橡皮手势层(支持跨页无缝书写与局部擦除) */}
+          {(tool === 'ink' || tool === 'eraser') && !renderError && (
+            <div
+              ref={gestureLayerRef}
+              data-stage-annotation-layer
+              className="absolute inset-0 z-30"
+              style={{
+                touchAction: 'none',
+                cursor: tool === 'ink' ? 'crosshair' : 'none',
+              }}
+              onPointerDown={handleGesturePointerDown}
+              onPointerMove={handleGesturePointerMove}
+              onPointerUp={handleGesturePointerUp}
+              onPointerCancel={handleGesturePointerCancel}
+              onLostPointerCapture={handleGesturePointerCancel}
+            />
+          )}
         </div>
+
+        {/* 橡皮擦实时圆形光标 */}
+        {eraserCursor && tool === 'eraser' && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed z-50 rounded-full border-[1.5px] border-dashed border-slate-600 bg-white/35 dark:border-slate-300 dark:bg-white/15"
+            style={{
+              left: eraserCursor.x - eraserSize / 2,
+              top: eraserCursor.y - eraserSize / 2,
+              width: eraserSize,
+              height: eraserSize,
+            }}
+          />
+        )}
       </div>
     </div>
   );

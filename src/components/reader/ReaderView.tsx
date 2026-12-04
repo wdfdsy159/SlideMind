@@ -9,7 +9,17 @@ import {
   saveDocumentPassword,
   savePageSnapshot,
 } from '../../db/documentRepo';
-import type { SnapshotRecord } from '../../types/database';
+import {
+  countAnnotationsByDoc,
+  DEFAULT_ERASER_SIZE,
+  DEFAULT_HIGHLIGHT_COLOR,
+  DEFAULT_INK_COLOR,
+  DEFAULT_INK_STROKE_WIDTH,
+  deleteAnnotation,
+  updateAnnotation,
+} from '../../db/annotationRepo';
+import { countCardsByDoc } from '../../db/cardRepo';
+import type { Annotation, SnapshotRecord } from '../../types/database';
 import { classifyPdfOpenError, openPdfFromBlob, PdfPasswordError } from '../../lib/pdf/render';
 import { cropCanvasRegion, cropDomElementRegion } from '../../lib/pdf/crop';
 import { isDocxFile } from '../../lib/docx/isDocx';
@@ -21,6 +31,9 @@ import PdfCanvas, { type JumpRequest } from './PdfCanvas';
 import ReaderToolbar from './ReaderToolbar';
 import type { CropRectCss, SelectionTool } from './SelectionLayer';
 import FloatingToolbar from './FloatingToolbar';
+import AnnotationMenu from './AnnotationMenu';
+import AnnotationListPanel from './AnnotationListPanel';
+import FlashcardPanel from '../ai/FlashcardPanel';
 import PasswordDialog from '../common/PasswordDialog';
 import AiSidebar from '../ai/AiSidebar';
 import type { PendingSelection } from '../ai/SelectionTab';
@@ -116,6 +129,34 @@ export default function ReaderView({
   const [tool, setTool] = useState<SelectionTool>('browse');
   const [pendingSelection, setPendingSelection] = useState<PendingSelection | null>(null);
   const [cropError, setCropError] = useState('');
+  /** 批注:当前高亮色 / 墨迹色 / 墨迹线宽 / 橡皮擦直径 */
+  const [highlightColor, setHighlightColor] = useState<string>(DEFAULT_HIGHLIGHT_COLOR);
+  const [inkColor, setInkColor] = useState<string>(DEFAULT_INK_COLOR);
+  const [inkStrokeWidth, setInkStrokeWidth] = useState<number>(DEFAULT_INK_STROKE_WIDTH);
+  const [eraserSize, setEraserSize] = useState<number>(DEFAULT_ERASER_SIZE);
+  /** 批注:当前文档各页 pdfjs 旋转角(page.rotate) */
+  const [pageRotations, setPageRotations] = useState<Record<number, number>>({});
+  /** 批注:浏览模式点按弹出的改色/笔记/删除菜单 */
+  const [annotationMenu, setAnnotationMenu] = useState<{
+    ann: Annotation;
+    x: number;
+    y: number;
+  } | null>(null);
+  /** 批注:列表面板开关 */
+  const [annotationListOpen, setAnnotationListOpen] = useState(false);
+  /** 批注:列表跳转闪烁目标 */
+  const [flashAnn, setFlashAnn] = useState<{ id: string; page: number; seq: number } | null>(null);
+  /** 批注:旋转页限制提示 */
+  const [annotationHint, setAnnotationHint] = useState('');
+  /** 批注:当前文档批注条数(工具栏角标,PDF 与 Word 均支持) */
+  const annotationCount = useLiveQuery(() => countAnnotationsByDoc(docId), [docId]) ?? 0;
+  /** 闪卡:面板开关(与批注列表互斥显示) */
+  const [flashcardPanelOpen, setFlashcardPanelOpen] = useState(false);
+  /** 闪卡:当前文档卡片条数(工具栏角标) */
+  const cardCount = useLiveQuery(() => countCardsByDoc(docId), [docId]) ?? 0;
+  const currentRotation = pageRotations[pageNumber] ?? 0;
+  /** 批注工具禁用条件:PDF 旋转页暂不支持 */
+  const annotationDisabled = docxBlob === null && currentRotation !== 0;
   const [paperInverted, setPaperInverted] = useState(() => {
     try {
       return localStorage.getItem(PAPER_INVERT_KEY) === '1';
@@ -141,8 +182,11 @@ export default function ReaderView({
   const viewportHostRef = useRef<HTMLDivElement>(null);
   const toolbarLeftClipRef = useRef<HTMLDivElement>(null);
   const toolbarBgRef = useRef<HTMLDivElement>(null);
+  const toolbarTitleRef = useRef<HTMLHeadingElement>(null);
   const toolbarCenterRef = useRef<HTMLDivElement>(null);
   const toolbarRightRef = useRef<HTMLDivElement>(null);
+  const prevToolbarCenterLeftRef = useRef<number | null>(null);
+  const prevToolbarTitleWidthRef = useRef<number | null>(null);
   const floatingToolbarRef = useRef<HTMLDivElement>(null);
   const basePageWidthRef = useRef<number | null>(null);
   const fitDoneForRef = useRef<string | null>(null);
@@ -488,6 +532,7 @@ export default function ReaderView({
     for (const el of [
       toolbarLeftClipRef.current,
       toolbarBgRef.current,
+      toolbarTitleRef.current,
       toolbarCenterRef.current,
       toolbarRightRef.current,
       floatingToolbarRef.current,
@@ -496,6 +541,7 @@ export default function ReaderView({
       el.style.transition = '';
       el.style.transform = '';
       el.style.willChange = '';
+      el.style.maxWidth = '';
     }
     const r = isWide && sidebarOpen ? '26px' : '0px';
     const bgEl = toolbarBgRef.current;
@@ -533,6 +579,10 @@ export default function ReaderView({
         };
       }
       resizeControllerRef.current?.prepare();
+      prevToolbarCenterLeftRef.current =
+        toolbarCenterRef.current?.getBoundingClientRect().left ?? null;
+      prevToolbarTitleWidthRef.current =
+        toolbarTitleRef.current?.getBoundingClientRect().width ?? null;
       setSidebarOpen(nextOpen);
       setSidebarAnimPhase(nextOpen ? 'opening' : 'closing');
     },
@@ -588,6 +638,7 @@ export default function ReaderView({
     // 顶栏毛玻璃背景层(左右同步直角 ⇆ 26px 对称圆弧)、中部胶囊、右侧按钮组与底部悬浮工具栏同步在 GPU 合成线程平滑位移
     const leftClipEl = toolbarLeftClipRef.current;
     const bgEl = toolbarBgRef.current;
+    const titleEl = toolbarTitleRef.current;
     const rightEl = toolbarRightRef.current;
     const centerEl = toolbarCenterRef.current;
     const floatEl = floatingToolbarRef.current;
@@ -595,8 +646,68 @@ export default function ReaderView({
     const endRightDx = sidebarAnimPhase === 'opening' ? -sidebarW : 0;
     const startBgDx = sidebarAnimPhase === 'closing' ? -(sidebarW + 2) : 2;
     const endBgDx = sidebarAnimPhase === 'opening' ? -sidebarW : 0;
-    const startCenterDx = Math.round(startRightDx * 0.5);
-    const endCenterDx = Math.round(endRightDx * 0.5);
+    const startFloatDx = Math.round(startRightDx * 0.5);
+    const endFloatDx = Math.round(endRightDx * 0.5);
+
+    // 精确 FLIP 计算中部页码+缩放组的起止位移,避免右侧按钮宽度变化导致偏心或跳变
+    let startCenterDx = startFloatDx;
+    let endCenterDx = endFloatDx;
+    let openingTargetCenterLeft: number | null = null;
+    if (centerEl) {
+      const prevLeft = prevToolbarCenterLeftRef.current;
+      prevToolbarCenterLeftRef.current = null;
+      const curCenterRect = centerEl.getBoundingClientRect();
+      if (sidebarAnimPhase === 'closing') {
+        startCenterDx =
+          prevLeft !== null ? Math.round(prevLeft - curCenterRect.left) : startFloatDx;
+        endCenterDx = 0;
+      } else {
+        const headerRect = centerEl.parentElement?.getBoundingClientRect();
+        if (headerRect && headerRect.width > sidebarW) {
+          const targetHeaderW = headerRect.width - sidebarW;
+          const centeredLeft = headerRect.left + (targetHeaderW - curCenterRect.width) / 2;
+          const minLeft = headerRect.left + 88;
+          const rightContentW = rightEl
+            ? Array.from(rightEl.children).reduce(
+                (sum, el) => sum + (el as HTMLElement).offsetWidth,
+                0,
+              ) + Math.max(0, rightEl.children.length - 1) * 4
+            : 160;
+          const maxLeft = headerRect.left + targetHeaderW - 18 - rightContentW - curCenterRect.width;
+          const clampedTargetLeft =
+            maxLeft >= minLeft
+              ? Math.min(maxLeft, Math.max(minLeft, centeredLeft))
+              : minLeft;
+          openingTargetCenterLeft = clampedTargetLeft;
+          startCenterDx = prevLeft !== null ? Math.round(prevLeft - curCenterRect.left) : 0;
+          endCenterDx = Math.round(clampedTargetLeft - curCenterRect.left);
+        }
+      }
+    }
+
+    // 同步过渡标题 max-width,让过长标题随中部版块移动平滑逐字收进/展开省略号
+    let startTitleMaxW: number | null = null;
+    let endTitleMaxW: number | null = null;
+    if (titleEl) {
+      const prevTitleW = prevToolbarTitleWidthRef.current;
+      prevToolbarTitleWidthRef.current = null;
+      const titleRect = titleEl.getBoundingClientRect();
+      if (sidebarAnimPhase === 'opening' && openingTargetCenterLeft !== null) {
+        const targetAvailW = Math.max(0, Math.round(openingTargetCenterLeft - 8 - titleRect.left));
+        const curW = Math.round(titleRect.width);
+        if (targetAvailW < curW) {
+          startTitleMaxW = curW;
+          endTitleMaxW = targetAvailW;
+        }
+      } else if (sidebarAnimPhase === 'closing' && prevTitleW !== null) {
+        const curW = Math.round(titleRect.width);
+        const startW = Math.round(prevTitleW);
+        if (startW < curW) {
+          startTitleMaxW = startW;
+          endTitleMaxW = curW;
+        }
+      }
+    }
 
     if (leftClipEl) {
       leftClipEl.style.willChange = 'border-radius';
@@ -616,6 +727,10 @@ export default function ReaderView({
       rightEl.style.transition = 'none';
       rightEl.style.transform = `translate3d(${startRightDx}px, 0, 0)`;
     }
+    if (titleEl && startTitleMaxW !== null && endTitleMaxW !== null) {
+      titleEl.style.transition = 'none';
+      titleEl.style.maxWidth = `${startTitleMaxW}px`;
+    }
     if (centerEl) {
       centerEl.style.willChange = 'transform';
       centerEl.style.transition = 'none';
@@ -624,10 +739,10 @@ export default function ReaderView({
     if (floatEl) {
       floatEl.style.willChange = 'transform';
       floatEl.style.transition = 'none';
-      floatEl.style.transform = `translate3d(${startCenterDx}px, 0, 0)`;
+      floatEl.style.transform = `translate3d(${startFloatDx}px, 0, 0)`;
     }
-    if (leftClipEl || bgEl || rightEl || centerEl || floatEl) {
-      void (leftClipEl ?? bgEl ?? rightEl ?? centerEl ?? floatEl)!.offsetWidth;
+    if (leftClipEl || bgEl || titleEl || rightEl || centerEl || floatEl) {
+      void (leftClipEl ?? bgEl ?? titleEl ?? rightEl ?? centerEl ?? floatEl)!.offsetWidth;
       if (leftClipEl) {
         leftClipEl.style.transition = `border-top-left-radius ${DURATION_MS}ms ${EASE}, border-bottom-left-radius ${DURATION_MS}ms ${EASE}`;
         leftClipEl.style.borderTopLeftRadius = sidebarAnimPhase === 'opening' ? '26px' : '0px';
@@ -639,6 +754,10 @@ export default function ReaderView({
         bgEl.style.borderTopRightRadius = sidebarAnimPhase === 'opening' ? '26px' : '0px';
         bgEl.style.borderBottomRightRadius = sidebarAnimPhase === 'opening' ? '26px' : '0px';
       }
+      if (titleEl && startTitleMaxW !== null && endTitleMaxW !== null) {
+        titleEl.style.transition = `max-width ${DURATION_MS}ms ${EASE}`;
+        titleEl.style.maxWidth = `${endTitleMaxW}px`;
+      }
       if (rightEl) {
         rightEl.style.transition = `transform ${DURATION_MS}ms ${EASE}`;
         rightEl.style.transform = `translate3d(${endRightDx}px, 0, 0)`;
@@ -649,7 +768,7 @@ export default function ReaderView({
       }
       if (floatEl) {
         floatEl.style.transition = `transform ${DURATION_MS}ms ${EASE}`;
-        floatEl.style.transform = `translate3d(${endCenterDx}px, 0, 0)`;
+        floatEl.style.transform = `translate3d(${endFloatDx}px, 0, 0)`;
       }
     }
 
@@ -785,6 +904,63 @@ export default function ReaderView({
     return () => window.clearTimeout(timer);
   }, [cropError]);
 
+  // 切换文档时重置批注临时状态
+  useEffect(() => {
+    setPageRotations({});
+    setAnnotationMenu(null);
+    setAnnotationListOpen(false);
+    setFlashAnn(null);
+    setAnnotationHint('');
+  }, [docId]);
+
+  // 批注工具激活时翻到 PDF 旋转页,给出明确限制提示
+  useEffect(() => {
+    if (
+      (tool === 'highlight' || tool === 'ink' || tool === 'eraser') &&
+      docxBlob === null &&
+      currentRotation !== 0
+    ) {
+      setAnnotationHint('该页已旋转，批注暂不支持（v1 只支持未旋转页面）');
+    }
+  }, [tool, currentRotation, docxBlob]);
+
+  // 批注提示 3 秒后自动收起
+  useEffect(() => {
+    if (!annotationHint) return;
+    const timer = window.setTimeout(() => setAnnotationHint(''), 3000);
+    return () => window.clearTimeout(timer);
+  }, [annotationHint]);
+
+  // 批注跳转闪烁 1.8 秒后自动清空,避免虚拟化滑出再滑回时重复闪烁
+  useEffect(() => {
+    if (!flashAnn) return;
+    const timer = window.setTimeout(() => setFlashAnn(null), 1800);
+    return () => window.clearTimeout(timer);
+  }, [flashAnn]);
+
+  const handlePageRotation = useCallback((pageNum: number, rotation: number) => {
+    setPageRotations((prev) => {
+      if (prev[pageNum] === rotation) return prev;
+      return { ...prev, [pageNum]: rotation };
+    });
+  }, []);
+
+  /** 浏览模式点按已有批注:打开改色/笔记/删除菜单 */
+  const handleTapAnnotation = useCallback((ann: Annotation, clientX: number, clientY: number) => {
+    setAnnotationMenu({ ann, x: clientX, y: clientY });
+  }, []);
+
+  /** 批注列表点击一条:跳到对应页并闪烁该批注 */
+  const handleJumpToAnnotation = useCallback(
+    (ann: Annotation) => {
+      setAnnotationListOpen(false);
+      setAnnotationMenu(null);
+      jumpToPage(ann.page);
+      setFlashAnn((prev) => ({ id: ann.id, page: ann.page, seq: (prev?.seq ?? 0) + 1 }));
+    },
+    [jumpToPage],
+  );
+
   if (openError) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-4 p-6 text-center">
@@ -827,6 +1003,11 @@ export default function ReaderView({
           apiConfigured={apiConfigured}
           paperInverted={paperInverted}
           theme={theme}
+          showAnnotations
+          annotationCount={annotationCount}
+          annotationListOpen={annotationListOpen}
+          cardCount={cardCount}
+          flashcardPanelOpen={flashcardPanelOpen}
           onBack={handleBack}
           onToggleThumbnails={() => setThumbnailsOpen((v) => !v)}
           onGoToPage={(page) => jumpToPage(page)}
@@ -836,8 +1017,17 @@ export default function ReaderView({
           onToggleTheme={toggleTheme}
           onOpenSettings={onOpenSettings}
           onToggleSidebar={() => setSidebarOpenAnimated(!sidebarOpen)}
+          onToggleAnnotationList={() => {
+            setAnnotationListOpen((v) => !v);
+            setFlashcardPanelOpen(false);
+          }}
+          onToggleFlashcardPanel={() => {
+            setFlashcardPanelOpen((v) => !v);
+            setAnnotationListOpen(false);
+          }}
           headerLeftClipRef={toolbarLeftClipRef}
           headerBgRef={toolbarBgRef}
+          titleRef={toolbarTitleRef}
           centerGroupRef={toolbarCenterRef}
           rightGroupRef={toolbarRightRef}
         />
@@ -852,6 +1042,7 @@ export default function ReaderView({
               }
             >
               <DocxViewer
+                docId={docId}
                 blob={docxBlob}
                 scale={scale}
                 scaleReady={scaleReady}
@@ -861,6 +1052,12 @@ export default function ReaderView({
                 jumpRequest={jumpRequest}
                 paperInverted={paperInverted}
                 tool={tool}
+                highlightColor={highlightColor}
+                inkColor={inkColor}
+                inkStrokeWidth={inkStrokeWidth}
+                eraserSize={eraserSize}
+                flashId={flashAnn?.id ?? null}
+                flashSeq={flashAnn?.seq ?? 0}
                 scrollRef={scrollRef}
                 resizeControllerRef={resizeControllerRef}
                 outlineOpen={thumbnailsOpen}
@@ -875,9 +1072,22 @@ export default function ReaderView({
                   void handleDocxSelectionComplete(el, rect, extraCss)
                 }
                 onPinchCommit={setScale}
+                onTapAnnotation={handleTapAnnotation}
               />
             </Suspense>
-            <FloatingToolbar tool={tool} onChange={setTool} containerRef={floatingToolbarRef} />
+            <FloatingToolbar
+              tool={tool}
+              onChange={setTool}
+              containerRef={floatingToolbarRef}
+              highlightColor={highlightColor}
+              onHighlightColorChange={setHighlightColor}
+              inkColor={inkColor}
+              onInkColorChange={setInkColor}
+              inkStrokeWidth={inkStrokeWidth}
+              onInkStrokeWidthChange={setInkStrokeWidth}
+              eraserSize={eraserSize}
+              onEraserSizeChange={setEraserSize}
+            />
           </div>
         ) : (
           <div className="relative flex min-h-0 flex-1 overflow-hidden">
@@ -903,6 +1113,7 @@ export default function ReaderView({
               {pdf ? (
                 <PdfCanvas
                   pdf={pdf}
+                  docId={docId}
                   totalPages={totalPages}
                   pageNumber={pageNumber}
                   jumpRequest={jumpRequest}
@@ -911,8 +1122,15 @@ export default function ReaderView({
                   initialScrollRatio={initialScrollRatio}
                   paperInverted={paperInverted}
                   tool={tool}
+                  highlightColor={highlightColor}
+                  inkColor={inkColor}
+                  inkStrokeWidth={inkStrokeWidth}
+                  eraserSize={eraserSize}
                   scrollRef={scrollRef}
                   resizeControllerRef={resizeControllerRef}
+                  flashId={flashAnn?.id ?? null}
+                  flashPage={flashAnn?.page ?? null}
+                  flashSeq={flashAnn?.seq ?? 0}
                   onPageChange={setPageNumber}
                   onPageBaseSize={handlePageBaseSize}
                   onScrollRatioChange={handleScrollRatioChange}
@@ -920,6 +1138,8 @@ export default function ReaderView({
                   onCurrentPageRendered={handleCurrentPageRendered}
                   onSelectionComplete={handleSelectionComplete}
                   onPinchCommit={setScale}
+                  onTapAnnotation={handleTapAnnotation}
+                  onPageRotation={handlePageRotation}
                 />
               ) : passwordNeeded ? (
                 <div className="flex flex-1 flex-col items-center justify-center gap-2.5 text-xs text-slate-400 dark:text-slate-500">
@@ -972,7 +1192,20 @@ export default function ReaderView({
               )}
 
               {pdf && (
-                <FloatingToolbar tool={tool} onChange={setTool} containerRef={floatingToolbarRef} />
+                <FloatingToolbar
+                  tool={tool}
+                  onChange={setTool}
+                  containerRef={floatingToolbarRef}
+                  annotationDisabled={annotationDisabled}
+                  highlightColor={highlightColor}
+                  onHighlightColorChange={setHighlightColor}
+                  inkColor={inkColor}
+                  onInkColorChange={setInkColor}
+                  inkStrokeWidth={inkStrokeWidth}
+                  onInkStrokeWidthChange={setInkStrokeWidth}
+                  eraserSize={eraserSize}
+                  onEraserSizeChange={setEraserSize}
+                />
               )}
             </div>
           </div>
@@ -986,6 +1219,62 @@ export default function ReaderView({
             <IconAlert size={14} />
             <span>裁剪失败：{cropError}</span>
           </div>
+        )}
+
+        {annotationHint && (
+          <div
+            role="status"
+            className="sm-float-enter absolute top-[calc(4rem+var(--safe-top))] left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-amber-200 bg-amber-50/95 px-4 py-2 text-xs font-medium whitespace-nowrap text-amber-700 shadow-lg backdrop-blur-md dark:border-amber-900/60 dark:bg-amber-950/90 dark:text-amber-300"
+          >
+            <IconAlert size={14} />
+            <span>{annotationHint}</span>
+          </div>
+        )}
+
+        {annotationMenu && (
+          <AnnotationMenu
+            ann={annotationMenu.ann}
+            x={annotationMenu.x}
+            y={annotationMenu.y}
+            onClose={() => setAnnotationMenu(null)}
+            onChangeColor={(color) => {
+              const id = annotationMenu.ann.id;
+              void updateAnnotation(id, { color }).catch(() => undefined);
+              setAnnotationMenu((prev) =>
+                prev ? { ...prev, ann: { ...prev.ann, color } } : prev,
+              );
+            }}
+            onSaveNote={(note) => {
+              void updateAnnotation(annotationMenu.ann.id, { note }).catch(() => undefined);
+            }}
+            onDelete={() => {
+              void deleteAnnotation(annotationMenu.ann.id).catch(() => undefined);
+              setAnnotationMenu(null);
+            }}
+          />
+        )}
+
+        {annotationListOpen && (
+          <AnnotationListPanel
+            docId={docId}
+            docName={doc?.name ?? '文档'}
+            open={annotationListOpen}
+            onClose={() => setAnnotationListOpen(false)}
+            onJumpToAnnotation={handleJumpToAnnotation}
+          />
+        )}
+
+        {flashcardPanelOpen && (
+          <FlashcardPanel
+            docId={docId}
+            docName={doc?.name ?? '文档'}
+            open={flashcardPanelOpen}
+            onClose={() => setFlashcardPanelOpen(false)}
+            hasAnalysis={doc?.analysisStatus === 'done'}
+            apiConfigured={apiConfigured}
+            onOpenSettings={onOpenSettings}
+            onJumpToPage={(page) => jumpToPage(page)}
+          />
         )}
       </div>
 
