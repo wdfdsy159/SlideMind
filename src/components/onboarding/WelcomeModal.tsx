@@ -7,6 +7,8 @@ import {
   IconCropRect,
   IconFileText,
   IconLock,
+  IconMoreHorizontal,
+  IconPen,
   IconSettings,
   IconSliders,
   IconSparkles,
@@ -23,7 +25,7 @@ interface WelcomeModalProps {
   onTriggerImport: () => void;
 }
 
-const TOTAL_STEPS = 3;
+const TOTAL_STEPS = 4;
 
 export default function WelcomeModal({
   open,
@@ -92,7 +94,7 @@ export default function WelcomeModal({
               <FeatureRow
                 icon={<IconBookOpen size={16} />}
                 title="已内置《使用指南》文档"
-                desc="书库已为你准备好一份 4 页图文使用指南，随时可打开体验阅读器与 AI 助读。"
+                desc="书库已为你准备好一份 5 页图文使用指南，随时可打开体验阅读器、批注、AI 助读与闪卡测验。"
               />
             </div>
           </div>
@@ -131,6 +133,37 @@ export default function WelcomeModal({
 
         {step === 2 && (
           <div key="step-2" className="sm-tab-enter space-y-4">
+            <div>
+              <h2 className="text-base font-semibold tracking-tight text-slate-900 dark:text-white">
+                批注标记 + 闪卡测验，形成复习闭环
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                边读边记重点，读完一键出题自测，考前复习一步到位。
+              </p>
+            </div>
+
+            <div className="space-y-2.5">
+              <FeatureRow
+                icon={<IconPen size={16} />}
+                title="荧光笔高亮 & 手写墨迹批注"
+                desc="底部悬浮条可切换高亮、画笔与橡皮擦（PDF / Word 均支持），点按批注可改色或写笔记，支持 JSON / Markdown 导出。"
+              />
+              <FeatureRow
+                icon={<IconBookOpen size={16} />}
+                title="AI 闪卡与自测计分"
+                desc="点击顶栏「闪卡」按全本解读或原文一键生成闪卡、选择题与判断题，支持翻卡背诵、即时判分、错题回跳原文页与导出备份。"
+              />
+              <FeatureRow
+                icon={<IconMoreHorizontal size={16} />}
+                title="清爽顶栏与「⋯」更多菜单"
+                desc="展开 AI 侧栏时顶栏自动紧凑排布；深色纸张护眼滤镜、浅/深色主题与模型设置均收纳在阅读器右上角「⋯」菜单中。"
+              />
+            </div>
+          </div>
+        )}
+
+        {step === 3 && (
+          <div key="step-3" className="sm-tab-enter space-y-4">
             <div>
               <h2 className="text-base font-semibold tracking-tight text-slate-900 dark:text-white">
                 两步即可开始使用
@@ -214,7 +247,7 @@ export default function WelcomeModal({
                       阅读《SlideMind 使用指南》
                     </span>
                     <p className="mt-0.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
-                      立即打开内置图文指南，亲手体验缩放与圈选提问
+                      立即打开内置图文指南，亲手体验批注、圈选提问与闪卡测验
                     </p>
                   </div>
                 </div>

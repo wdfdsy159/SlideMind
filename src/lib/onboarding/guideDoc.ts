@@ -1,9 +1,10 @@
 /**
  * 内置「SlideMind 使用指南」PDF 生成与首次启动自动预置模块：
- *  - 使用离线 Canvas 绘制 4 页高分辨率中文图文指南，封装为标准多页 PDF（DCTDecode JPEG）；
- *  - 同步写入 pageTexts 逐页文本，让新用户首次打开即可直接体验全本 AI 解读与圈选提问；
+ *  - 使用离线 Canvas 绘制 5 页高分辨率中文图文指南，封装为标准多页 PDF（DCTDecode JPEG）；
+ *  - 同步写入 pageTexts 逐页文本，让新用户首次打开即可直接体验全本 AI 解读、圈选提问与闪卡测验；
  *  - 零外部字体包体积开销，100% 离线可用。
  */
+import { db } from '../../db/database';
 import {
   addDocumentWithFile,
   getDocument,
@@ -62,12 +63,12 @@ const GUIDE_PAGES: GuidePageSpec[] = [
       {
         badge: '第二步',
         title: '配置你自己的 AI 模型接口',
-        body: '点击顶部设置图标，填入 OpenAI 兼容接口的 Base URL、API Key 与模型名称，支持一键拉取模型列表与测试连通性。',
+        body: '点击书库右上角设置图标（或在阅读器右上角「⋯ → 模型与接口设置」），填入 OpenAI 兼容接口的 Base URL、API Key 与模型名，支持一键测试连通性。',
       },
       {
         badge: '第三步',
-        title: '沉浸阅读与 AI 协同助读',
-        body: '点开任意文档进入阅读器，展开右侧「AI 助读」面板，即可体验一键全本解读、以及用框选/套索针对局部内容提问。',
+        title: '沉浸阅读、批注与 AI 协同助读',
+        body: '点开任意文档进入阅读器，可使用底部悬浮条做高亮/手写批注或圈选提问，并在顶栏随时打开「闪卡」与「AI 助读」面板。',
       },
     ],
     tip: '隐私说明：SlideMind 无需注册账号，你的所有文档、阅读进度与 API 密钥均仅保存在本机浏览器 / App 本地存储中。',
@@ -114,15 +115,39 @@ const GUIDE_PAGES: GuidePageSpec[] = [
       },
       {
         badge: '护眼与整理',
-        title: '深色纸张滤镜与书库分类夹',
-        body: '顶栏对比度按钮可开启深色纸张护眼模式（不影响圈选截图原色）；书库支持新建分类夹，长按卡片可拖动自定义排序。',
+        title: '「⋯」更多菜单与书库分类夹',
+        body: '阅读器右上角「⋯」菜单收纳了深色纸张护眼滤镜（不影响截图原色）、浅/深色主题与模型设置；书库支持分类夹与长按拖拽排序。',
       },
     ],
     tip: '现在就可以试试：点击下方悬浮条的「框选」，圈出本页任意一张卡片向 AI 提问！',
   },
   {
     pageNumber: 4,
-    tag: '04 · 思考强度配置',
+    tag: '04 · 批注与闪卡测验',
+    title: '批注标记与 AI 闪卡测验',
+    subtitle: '边读边画重点、读完一键出题自测，完整覆盖精读与考前复习',
+    cards: [
+      {
+        badge: '高亮 / 墨迹',
+        title: '荧光笔、手写画笔与局部橡皮擦',
+        body: '点击底部悬浮条切换到「高亮」「画笔」或「橡皮擦」（PDF 与 Word 均支持）；浏览模式下点按已有批注可修改颜色、添加文字笔记或删除。',
+      },
+      {
+        badge: '批注管理',
+        title: '按页跳转与 JSON / Markdown 导出',
+        body: '点击顶栏「批注」按钮展开全本批注列表，点按条目可快速定位并高亮对应页面；支持导出 JSON 备份、Markdown 笔记及重新导入恢复。',
+      },
+      {
+        badge: '闪卡 & 测验',
+        title: '一键生成闪卡、选择题与判断题',
+        body: '点击顶栏「闪卡」按全本解读（或原文）生成一套复习题，支持翻卡学习（空格翻卡 / 方向键切卡）、即时判分、错题回跳原文页及导出备份。',
+      },
+    ],
+    tip: '现在就可以试试：点击顶栏「闪卡」用本指南生成一套体验题，或用底部画笔在本页做个批注！',
+  },
+  {
+    pageNumber: 5,
+    tag: '05 · 思考强度配置',
     title: '模型厂商与思考强度三层策略',
     subtitle: '灵活适配主流推理模型与各类中转网关，兼容更省心',
     cards: [
@@ -458,13 +483,13 @@ let inFlightEnsure: Promise<string> | null = null;
  */
 export async function ensureBuiltinGuideDoc(): Promise<string> {
   const existing = await getDocument(BUILTIN_GUIDE_DOC_ID);
-  if (existing) return existing.id;
+  if (existing && existing.pageCount === GUIDE_PAGES.length) return existing.id;
 
   if (inFlightEnsure) return inFlightEnsure;
 
   inFlightEnsure = (async () => {
     const again = await getDocument(BUILTIN_GUIDE_DOC_ID);
-    if (again) return again.id;
+    if (again && again.pageCount === GUIDE_PAGES.length) return again.id;
 
     const jpegs: Uint8Array[] = [];
     let thumbnail = '';
@@ -481,6 +506,28 @@ export async function ensureBuiltinGuideDoc(): Promise<string> {
     }
 
     const blob = buildPdfFromJpegs(jpegs);
+    if (again) {
+      // 旧版 4 页指南原地升级为最新 5 页,保留 docId 与已有批注/卡片
+      await db.transaction(
+        'rw',
+        [db.documents, db.blobs, db.thumbnails, db.snapshots],
+        async () => {
+          await Promise.all([
+            db.documents.update(again.id, {
+              size: blob.size,
+              pageCount: GUIDE_PAGES.length,
+              updatedAt: Date.now(),
+            }),
+            db.blobs.put({ docId: again.id, blob }),
+            db.thumbnails.put({ docId: again.id, dataUrl: thumbnail }),
+            db.snapshots.delete(again.id),
+          ]);
+        },
+      );
+      await putPageTexts(again.id, buildGuidePageTexts());
+      return again.id;
+    }
+
     const docId = await addDocumentWithFile({
       id: BUILTIN_GUIDE_DOC_ID,
       name: BUILTIN_GUIDE_DOC_NAME,
@@ -508,6 +555,11 @@ export async function ensureBuiltinGuideDoc(): Promise<string> {
 export async function seedBuiltinGuideIfNeeded(): Promise<string | null> {
   try {
     if (localStorage.getItem(GUIDE_SEEDED_STORAGE_KEY) === '1') {
+      // 若书库中仍保留旧版指南,静默原地升级为最新页数;若用户已手动删除则不再重建
+      const existing = await getDocument(BUILTIN_GUIDE_DOC_ID);
+      if (existing && existing.pageCount !== GUIDE_PAGES.length) {
+        return ensureBuiltinGuideDoc();
+      }
       return null;
     }
   } catch {
