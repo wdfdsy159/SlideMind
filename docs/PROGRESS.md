@@ -1,9 +1,13 @@
 # SlideMind 开发进度与版本日志
 
 > **维护规范**：每完成一个阶段或重要功能迭代，同步更新本文件与 [ARCHITECTURE.md](./ARCHITECTURE.md)。
-> 更新日期：2026-12-04 · 当前版本：**v1.1.0（新增高亮显示、自由涂写批注、AI 闪卡与测验及批注/闪卡导出，同步更新新手引导与 README，已发布固定签名 Release APK）**
+> 更新日期：2026-12-05 · 当前版本：**v1.1.1（新增基于内容哈希的文档导入去重，已同步 Android 工程并发布固定签名 Release APK）**
 
 ---
+
+## v1.1.1 更新记录（2026-12-05）
+
+- ✅ **文档导入去重**（`fileHash.ts` / `database.ts` / `documentRepo.ts` / `importPdf.ts` / `docx.ts` / `guideDoc.ts` / `App.tsx` / `ReaderView.tsx`）：为导入的 PDF/DOCX 计算文件内容哈希并落库索引，重复导入同一份文档时自动检测去重，避免重复占用本机存储空间。
 
 ## v1.1.0 更新记录（2026-12-04）
 

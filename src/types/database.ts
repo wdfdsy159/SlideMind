@@ -39,6 +39,10 @@ export interface DocumentRecord {
    * 若介意可留空,每次打开时手动输入。
    */
   password?: string;
+  /** SHA-256 指纹：小写十六进制；老文档缺失时打开后按需补算 */
+  hash?: string;
+  /** 指纹算法；v1 固定 sha256 */
+  hashAlgorithm?: 'sha256';
 }
 
 /** folders 表:用户自定义文档分类夹 */

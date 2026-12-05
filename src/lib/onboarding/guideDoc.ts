@@ -11,6 +11,7 @@ import {
   putPageTexts,
   type PageTextInput,
 } from '../../db/documentRepo';
+import { computeFileHash, HASH_ALGORITHM } from '../fileHash';
 
 export const BUILTIN_GUIDE_DOC_ID = 'slidemind-builtin-guide-v1';
 export const BUILTIN_GUIDE_DOC_NAME = 'SlideMind 使用指南.pdf';
@@ -506,6 +507,7 @@ export async function ensureBuiltinGuideDoc(): Promise<string> {
     }
 
     const blob = buildPdfFromJpegs(jpegs);
+    const hash = await computeFileHash(blob);
     if (again) {
       // 旧版 4 页指南原地升级为最新 5 页,保留 docId 与已有批注/卡片
       await db.transaction(
@@ -517,6 +519,9 @@ export async function ensureBuiltinGuideDoc(): Promise<string> {
               size: blob.size,
               pageCount: GUIDE_PAGES.length,
               updatedAt: Date.now(),
+              ...(hash
+                ? { hash, hashAlgorithm: HASH_ALGORITHM }
+                : { hash: undefined, hashAlgorithm: undefined }),
             }),
             db.blobs.put({ docId: again.id, blob }),
             db.thumbnails.put({ docId: again.id, dataUrl: thumbnail }),
@@ -536,6 +541,7 @@ export async function ensureBuiltinGuideDoc(): Promise<string> {
       blob,
       thumbnail,
       fileType: 'pdf',
+      ...(hash ? { hash, hashAlgorithm: HASH_ALGORITHM } : {}),
     });
 
     await putPageTexts(docId, buildGuidePageTexts());

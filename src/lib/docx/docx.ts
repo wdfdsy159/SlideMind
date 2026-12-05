@@ -131,7 +131,7 @@ function wrapText(
 }
 
 /** 导入一份 .docx 文件到书库并预先写入分页文本 */
-export async function importDocxBlob(name: string, blob: Blob): Promise<string> {
+export async function importDocxBlob(name: string, blob: Blob, hash?: string): Promise<string> {
   const parsed = await parseDocxBlob(blob);
   const thumbnail = renderDocxThumbnail(name, parsed.plainText);
   const docId = await addDocumentWithFile({
@@ -141,6 +141,7 @@ export async function importDocxBlob(name: string, blob: Blob): Promise<string> 
     blob,
     thumbnail,
     fileType: 'docx',
+    ...(hash ? { hash } : {}),
   });
   await putPageTexts(docId, parsed.pages);
   return docId;

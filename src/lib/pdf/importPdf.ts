@@ -17,6 +17,7 @@ export async function importPdfBlob(
   blob: Blob,
   password?: string,
   savePassword = false,
+  hash?: string,
 ): Promise<string> {
   const pdf = await openPdfFromBlob(blob, password);
   try {
@@ -35,6 +36,7 @@ export async function importPdfBlob(
       blob,
       thumbnail,
       ...(password && savePassword ? { password } : {}),
+      ...(hash ? { hash } : {}),
     });
   } finally {
     // 无论成败都释放 pdfjs 文档资源(Worker 侧内存)。

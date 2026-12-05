@@ -24,7 +24,14 @@ import {
   markWelcomeCompleted,
   seedBuiltinGuideIfNeeded,
 } from './lib/onboarding/guideDoc';
-import { prewarmPageSnapshots } from './db/documentRepo';
+import {
+  findDocumentByHash,
+  getDocument,
+  prewarmPageSnapshots,
+} from './db/documentRepo';
+import { computeFileHash } from './lib/fileHash';
+import { formatDateTime } from './lib/format';
+import type { DocumentRecord } from './types/database';
 import { useTheme } from './hooks/useTheme';
 import { useAnimatedPresence } from './hooks/useAnimatedPresence';
 
@@ -32,6 +39,7 @@ const loadReaderView = () => import('./components/reader/ReaderView');
 const ReaderView = lazy(loadReaderView);
 
 type ReaderPhase = 'closed' | 'entering-start' | 'entering' | 'open' | 'exiting';
+type DuplicateAction = 'open' | 'import' | 'cancel';
 
 interface RectBox {
   left: number;
@@ -82,6 +90,13 @@ export default function App() {
   const [importErrorModal, setImportErrorModal] = useState<Array<{ name: string; reason: string }> | null>(null);
   const [passwordFile, setPasswordFile] = useState<{ name: string; wrong: boolean } | null>(null);
   const passwordResolveRef = useRef<((res: { password: string; remember: boolean } | null) => void) | null>(null);
+  const pendingHashDocsRef = useRef<Map<string, Promise<string>>>(new Map());
+  const [duplicatePrompt, setDuplicatePrompt] = useState<{
+    existing: DocumentRecord;
+    incomingName: string;
+  } | null>(null);
+  const duplicateResolveRef = useRef<((action: DuplicateAction) => void) | null>(null);
+  const duplicateQueueRef = useRef<Promise<unknown>>(Promise.resolve());
 
   const dragOverlayAnim = useAnimatedPresence(draggingOver, 180);
 
@@ -185,7 +200,29 @@ export default function App() {
     resolve?.(res);
   };
 
-  const importOnePdf = async (name: string, blob: Blob): Promise<void> => {
+  const requestDuplicateAction = (
+    existing: DocumentRecord,
+    incomingName: string,
+  ): Promise<DuplicateAction> => {
+    const next = duplicateQueueRef.current.then(
+      () =>
+        new Promise<DuplicateAction>((resolve) => {
+          setDuplicatePrompt({ existing, incomingName });
+          duplicateResolveRef.current = resolve;
+        }),
+    );
+    duplicateQueueRef.current = next.catch(() => undefined);
+    return next;
+  };
+
+  const settleDuplicateAction = (action: DuplicateAction) => {
+    const resolve = duplicateResolveRef.current;
+    duplicateResolveRef.current = null;
+    setDuplicatePrompt(null);
+    resolve?.(action);
+  };
+
+  const importOnePdf = async (name: string, blob: Blob, hash?: string): Promise<string> => {
     const [{ importPdfBlob }, { PdfPasswordError }] = await Promise.all([
       import('./lib/pdf/importPdf'),
       import('./lib/pdf/render'),
@@ -193,8 +230,7 @@ export default function App() {
     let creds: { password: string; remember: boolean } | null = null;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
-        await importPdfBlob(name, blob, creds?.password, creds?.remember ?? false);
-        return;
+        return await importPdfBlob(name, blob, creds?.password, creds?.remember ?? false, hash);
       } catch (e) {
         if (e instanceof PdfPasswordError) {
           creds = await requestPassword(name, e.wrongPassword);
@@ -228,13 +264,69 @@ export default function App() {
       for (const f of files) {
         const isDocx = isDocxFile(f);
         try {
-          if (isDocx) {
-            const { importDocxBlob } = await import('./lib/docx/docx');
-            await importDocxBlob(f.name, f);
-          } else {
-            await importOnePdf(f.name, f);
+          const hash = await computeFileHash(f);
+          if (hash) {
+            let existingDoc: DocumentRecord | undefined;
+            const pending = pendingHashDocsRef.current.get(hash);
+            if (pending) {
+              try {
+                const pendingDocId = await pending;
+                existingDoc = await getDocument(pendingDocId);
+              } catch {
+                /* 前一份导入失败，继续查库 */
+              }
+            }
+            if (!existingDoc) {
+              existingDoc = await findDocumentByHash(hash);
+            }
+            if (!existingDoc) {
+              const racedPending = pendingHashDocsRef.current.get(hash);
+              if (racedPending) {
+                try {
+                  const pendingDocId = await racedPending;
+                  existingDoc = await getDocument(pendingDocId);
+                } catch {
+                  /* ignore */
+                }
+              }
+            }
+
+            if (existingDoc) {
+              const action = await requestDuplicateAction(existingDoc, f.name);
+              if (action === 'open') {
+                const cardEl = document.querySelector(
+                  `[data-doc-id="${CSS.escape(existingDoc.id)}"]`,
+                );
+                const rect = cardEl ? cardEl.getBoundingClientRect() : undefined;
+                handleOpenDoc(existingDoc.id, rect);
+                continue;
+              }
+              if (action === 'cancel') {
+                continue;
+              }
+            }
           }
-          okCount += 1;
+
+          const runImport = async (): Promise<string> => {
+            if (isDocx) {
+              const { importDocxBlob } = await import('./lib/docx/docx');
+              return importDocxBlob(f.name, f, hash ?? undefined);
+            }
+            return importOnePdf(f.name, f, hash ?? undefined);
+          };
+
+          const importPromise = runImport();
+          if (hash) {
+            pendingHashDocsRef.current.set(hash, importPromise);
+          }
+          try {
+            await importPromise;
+            okCount += 1;
+          } finally {
+            if (hash && pendingHashDocsRef.current.get(hash) === importPromise) {
+              pendingHashDocsRef.current.delete(hash);
+            }
+          }
         } catch (e) {
           let reason: string;
           if (isDocx) {
@@ -611,8 +703,85 @@ export default function App() {
         onClose={() => setImportErrorModal(null)}
       />
 
+      <DuplicateDocumentDialog
+        prompt={duplicatePrompt}
+        onOpenExisting={() => settleDuplicateAction('open')}
+        onImportAgain={() => settleDuplicateAction('import')}
+        onCancel={() => settleDuplicateAction('cancel')}
+      />
+
       <ToastStack toasts={toasts} />
     </div>
+  );
+}
+
+function DuplicateDocumentDialog({
+  prompt,
+  onOpenExisting,
+  onImportAgain,
+  onCancel,
+}: {
+  prompt: { existing: DocumentRecord; incomingName: string } | null;
+  onOpenExisting: () => void;
+  onImportAgain: () => void;
+  onCancel: () => void;
+}) {
+  const open = prompt !== null;
+  const lastPromptRef = useRef<{ existing: DocumentRecord; incomingName: string } | null>(null);
+  if (prompt) {
+    lastPromptRef.current = prompt;
+  }
+  const data = lastPromptRef.current;
+
+  return (
+    <Modal
+      open={open}
+      onClose={onCancel}
+      closeOnBackdrop
+      role="alertdialog"
+      ariaLabel="已经导入过这份文档"
+      exitDurationMs={200}
+    >
+      <h2 className="text-base font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+        已经导入过这份文档
+      </h2>
+      <p className="mt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+        书库中已存在内容完全相同的文档，你可以直接打开已有文档以保留原有分析、批注、闪卡和对话，或仍要再导一份。
+      </p>
+      {data && (
+        <div className="mt-3 rounded-2xl bg-slate-50 px-3.5 py-3 text-xs dark:bg-white/[0.04]">
+          <p className="break-all font-medium text-slate-800 dark:text-slate-100">
+            {data.existing.name}
+          </p>
+          <p className="mt-1 text-slate-500 dark:text-slate-400">
+            导入时间：{formatDateTime(data.existing.addedAt)}
+          </p>
+        </div>
+      )}
+      <div className="mt-5 flex flex-wrap justify-end gap-2">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="rounded-full border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-600 transition-colors hover:bg-slate-50 dark:border-white/10 dark:text-slate-300 dark:hover:bg-white/[0.06]"
+        >
+          取消
+        </button>
+        <button
+          type="button"
+          onClick={onImportAgain}
+          className="rounded-full border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-100 dark:border-white/15 dark:text-slate-200 dark:hover:bg-white/[0.08]"
+        >
+          仍要再导一份
+        </button>
+        <button
+          type="button"
+          onClick={onOpenExisting}
+          className="rounded-full bg-slate-900 px-4 py-2 text-xs font-medium text-white transition-all hover:bg-slate-800 active:scale-[0.97] dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200"
+        >
+          打开已有文档
+        </button>
+      </div>
+    </Modal>
   );
 }
 

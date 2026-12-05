@@ -8,7 +8,9 @@ import {
   getPdfBlob,
   saveDocumentPassword,
   savePageSnapshot,
+  updateDocumentHash,
 } from '../../db/documentRepo';
+import { computeFileHash } from '../../lib/fileHash';
 import {
   countAnnotationsByDoc,
   DEFAULT_ERASER_SIZE,
@@ -485,6 +487,12 @@ export default function ReaderView({
         if (!record) throw new Error('找不到该文档文件（可能已被删除）');
         if (cancelled || seq !== openSeqRef.current) return;
         blobRef.current = record.blob;
+        // 旧文档缺失指纹时后台按需补算，不阻塞阅读器打开，也不刷新 updatedAt
+        if (docRecord && !docRecord.hash) {
+          void computeFileHash(record.blob)
+            .then((hash) => (hash ? updateDocumentHash(docRecord.id, hash) : undefined))
+            .catch(() => undefined);
+        }
         const isDocx =
           docRecord?.fileType === 'docx' ||
           (docRecord?.name ? isDocxFile({ name: docRecord.name }) : false);

@@ -42,6 +42,10 @@ export interface AddDocumentInput {
   fileType?: 'pdf' | 'docx';
   /** 可选:加密 PDF 的打开密码(仅本地保存,便于自动重开) */
   password?: string;
+  /** 可选:原始文件字节的 SHA-256 指纹 */
+  hash?: string;
+  /** 可选:指纹算法,缺省为 sha256 */
+  hashAlgorithm?: 'sha256';
 }
 
 /**
@@ -61,6 +65,7 @@ export async function addDocumentWithFile(input: AddDocumentInput): Promise<stri
     analysisStatus: 'none',
     ...(input.fileType ? { fileType: input.fileType } : {}),
     ...(input.password ? { password: input.password } : {}),
+    ...(input.hash ? { hash: input.hash, hashAlgorithm: input.hashAlgorithm ?? 'sha256' } : {}),
   };
   await db.transaction('rw', [db.documents, db.blobs, db.thumbnails], async () => {
     await db.documents.add(doc);
@@ -94,6 +99,16 @@ export async function reorderDocuments(orderedIds: string[]): Promise<void> {
 
 export function getDocument(id: string): Promise<DocumentRecord | undefined> {
   return db.documents.get(id);
+}
+
+/** 按原始字节指纹查找已有文档 */
+export function findDocumentByHash(hash: string): Promise<DocumentRecord | undefined> {
+  return db.documents.where('hash').equals(hash).first();
+}
+
+/** 为旧文档补写指纹(不更新 updatedAt,避免打乱书库排序) */
+export async function updateDocumentHash(docId: string, hash: string): Promise<void> {
+  await db.documents.update(docId, { hash, hashAlgorithm: 'sha256' });
 }
 
 /** 读取 PDF 原始二进制(阅读器渲染入口) */

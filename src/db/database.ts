@@ -105,6 +105,19 @@ export class SlideMindDB extends Dexie {
       annotations: 'id, docId, [docId+page], page, createdAt',
       cards: 'id, docId, [docId+setId], setId, kind, createdAt',
     });
+    // v6 为 documents 增加普通二级索引 hash（非唯一索引，允许用户明确再导一份）
+    this.version(6).stores({
+      documents: 'id, name, addedAt, analysisStatus, folderId, hash',
+      folders: 'id, name, createdAt',
+      blobs: 'docId',
+      thumbnails: 'docId',
+      snapshots: 'docId',
+      pageTexts: '[docId+page], docId',
+      analyses: 'docId',
+      messages: '++id, docId, [docId+sessionId], createdAt',
+      annotations: 'id, docId, [docId+page], page, createdAt',
+      cards: 'id, docId, [docId+setId], setId, kind, createdAt',
+    });
   }
 }
 
