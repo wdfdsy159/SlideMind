@@ -164,6 +164,10 @@ export async function cropDomElementRegion(
             th { background: #f8fafc; font-weight: 600; }
             img { max-width: 100%; height: auto; }
             ${safeExtraCss}
+            /* 与 src/index.css 的 docx 舞台美化保持一致:否则克隆会沿用 docx-preview 默认的
+               wrapper padding:30px,内容整体下移 30px(约一行),裁剪截到上一行。 */
+            .slidemind-docx-stage .slidemind-docx-ooxml-wrapper { background: transparent !important; padding: 0 !important; display: flex; flex-direction: column; align-items: center; gap: 20px; }
+            .slidemind-docx-stage section.slidemind-docx-ooxml { margin-bottom: 0 !important; background: #ffffff !important; }
           </style>
           ${serialized}
         </div>
