@@ -276,3 +276,23 @@ button:not(:disabled) {
 .dark .slidemind-docx-stage section.slidemind-docx-ooxml {
   box-shadow: 0 16px 48px -8px rgba(0, 0, 0, 0.65) !important;
 }
+
+/* pptx-preview 原生幻灯片舞台美化(透明背景、卡片阴影、居中纵向排布) */
+.slidemind-pptx-stage .pptx-preview-wrapper {
+  background: transparent !important;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+  margin: 0 !important;
+}
+
+.slidemind-pptx-stage .pptx-preview-slide-wrapper {
+  margin: 0 !important;
+  border-radius: 4px;
+  box-shadow: 0 10px 32px -6px rgba(15, 23, 42, 0.16), 0 2px 6px -1px rgba(15, 23, 42, 0.06);
+}
+
+.dark .slidemind-pptx-stage .pptx-preview-slide-wrapper {
+  box-shadow: 0 16px 44px -8px rgba(0, 0, 0, 0.65);
+}

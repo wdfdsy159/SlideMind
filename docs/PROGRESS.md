@@ -1,9 +1,14 @@
 # SlideMind 开发进度与版本日志
 
 > **维护规范**：每完成一个阶段或重要功能迭代，同步更新本文件与 [ARCHITECTURE.md](./ARCHITECTURE.md)。
-> 更新日期：2026-12-08 · 当前版本：**v1.1.2（修复框选截图裁剪错误 Bug，已同步 Android 工程并发布固定签名 Release APK）**
+> 更新日期：2026-12-14 · 当前版本：**v1.2.0（新增 PPTX 导入阅读支持并修复闪卡解析报错，已同步 Android 工程并发布固定签名 Release APK）**
 
 ---
+
+## v1.2.0 更新记录（2026-12-14）
+
+- ✅ **PowerPoint (`.pptx`) 导入与阅读**（`PptxViewer.tsx` / `src/lib/pptx/` / `ReaderView.tsx` / `App.tsx` / `analysisManager.ts` / `multiDoc.ts` / `vite.config.ts`）：支持 `.pptx` 课件离线导入、幻灯片预览阅读、文本提取、独立懒加载分包，并完整打通全本 AI 解读与跨文档任务；
+- ✅ **修复闪卡解析报错**（`src/lib/ai/cardSetParse.ts` / `scripts/card-generator.test.ts`）：增强闪卡 JSON 解析容错与边界处理，补充回归测试。
 
 ## v1.1.2 更新记录（2026-12-08）
 

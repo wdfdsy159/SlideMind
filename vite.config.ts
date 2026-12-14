@@ -57,6 +57,7 @@ export default defineConfig({
         manualChunks: {
           pdfjs: ['pdfjs-dist/legacy/build/pdf.mjs'],
           docx: ['mammoth', 'docx-preview'],
+          pptx: ['pptx-preview', 'jszip'],
           markdown: ['react-markdown', 'remark-gfm', 'remark-math', 'rehype-katex', 'katex'],
         },
       },

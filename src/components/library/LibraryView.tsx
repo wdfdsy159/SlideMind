@@ -663,7 +663,7 @@ export default function LibraryView({
               书库还是空的，导入你的第一份文档吧
             </h2>
             <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-              支持 PDF 课件、学术论文与 Word (.docx) 文档，全部保存在本机离线可读。桌面端可直接把文件拖入窗口。
+              支持 PDF 课件、学术论文、Word (.docx) 与 PowerPoint (.pptx) 文档，全部保存在本机离线可读。桌面端可直接把文件拖入窗口。
             </p>
 
             {/* 主次行动按钮 */}
@@ -709,7 +709,7 @@ export default function LibraryView({
                 导入课件或论文
               </h3>
               <p className="mt-1 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
-                点击右上角「+」或上方按钮批量导入 .pdf / .docx，长按卡片可拖动排序或归入分类夹。
+                点击右上角「+」或上方按钮批量导入 .pdf / .docx / .pptx，长按卡片可拖动排序或归入分类夹。
               </p>
             </div>
 

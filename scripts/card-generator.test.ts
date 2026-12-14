@@ -25,6 +25,18 @@ check('去围栏:```json 包裹能解析', () => {
   assert.deepEqual(raw, { flashcards: [] });
 });
 
+check('去思考标签:<think>...</think> + JSON 能解析', () => {
+  const raw = extractCardSetJson(
+    '<think>\nGenerate exactly 10 flashcards...\n</think>\n\n```json\n{"flashcards": [{"front": "Q", "back": "A"}]}\n```',
+  );
+  assert.deepEqual(raw, { flashcards: [{ front: 'Q', back: 'A' }] });
+});
+
+check('容错:JSON 前后带说明文字仍能提取最外层对象', () => {
+  const raw = extractCardSetJson('<think>思考中</think>好的，题目如下：\n{"flashcards": []}\n祝学习顺利！');
+  assert.deepEqual(raw, { flashcards: [] });
+});
+
 check('非法 JSON 报错并带前 200 字', () => {
   assert.throws(() => extractCardSetJson('不是 json'), /原文前 200 字/);
 });

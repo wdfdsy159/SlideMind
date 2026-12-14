@@ -11,6 +11,7 @@ import { getDocument, getPdfBlob, getAnalysis, getPageTexts, putPageTexts } from
 import { openPdfFromBlob } from '../pdf/render';
 import { extractAllPageTexts, buildFullBookContext } from '../pdf/extract';
 import { isDocxFile, parseDocxBlob } from '../docx/docx';
+import { isPptxFile } from '../pptx/isPptx';
 import type { ChatMessage } from '../api/client';
 
 /** 多文档任务的 system 提示词 */
@@ -75,6 +76,11 @@ export async function gatherMultiDocContext(
         if (!blobRec) throw new Error('missing blob');
         if (doc.fileType === 'docx' || isDocxFile({ name: doc.name })) {
           const parsed = await parseDocxBlob(blobRec.blob);
+          await putPageTexts(docId, parsed.pages);
+          texts = await getPageTexts(docId);
+        } else if (doc.fileType === 'pptx' || isPptxFile({ name: doc.name })) {
+          const { parsePptxBlob } = await import('../pptx/pptx');
+          const parsed = await parsePptxBlob(blobRec.blob);
           await putPageTexts(docId, parsed.pages);
           texts = await getPageTexts(docId);
         } else {

@@ -39,23 +39,45 @@ function asSourcePage(v: unknown): number | undefined {
 }
 
 /**
- * 去掉 AI 常包的 Markdown 代码围栏(```json ... ```),再 JSON.parse。
- * 解析失败时把原始文本截前 200 字放进错误提示,不静默丢弃。
+ * 移除推理模型输出中的 <think>...</think> 思考过程(兼容大小写与未闭合标签)。
+ * cardSetParse.ts 保持零运行时导入以便 node 直跑单测,因此内置轻量实现。
+ */
+function stripThinkBlocks(raw: string): string {
+  return raw
+    .replace(/<think\b[^>]*>[\s\S]*?<\/think>/gi, '')
+    .replace(/<think\b[^>]*>[\s\S]*$/gi, '')
+    .trim();
+}
+
+/**
+ * 去掉推理模型的 <think>...</think> 思考过程与 AI 常包的 Markdown 代码围栏(```json ... ```),
+ * 若围栏外仍有少量客套文字则尝试提取最外层 JSON 对象后再 JSON.parse。
+ * 解析失败时把清理后文本截前 200 字放进错误提示,不静默丢弃。
  */
 export function extractCardSetJson(raw: string): RawCardSetJson {
-  const stripped = raw
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```\s*$/, '')
-    .trim();
+  const withoutThink = stripThinkBlocks(raw);
+  const fencedMatch = withoutThink.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  const candidate = (fencedMatch ? fencedMatch[1] : withoutThink).trim();
+
   let parsed: unknown;
   try {
-    parsed = JSON.parse(stripped);
+    parsed = JSON.parse(candidate);
   } catch {
-    throw new Error(`生成结果不是合法 JSON,无法出题(原文前 200 字):${stripped.slice(0, 200)}`);
+    // 兜底:若模型在 JSON 前后附带了说明文字,尝试截取最外层 { ... } 再解析
+    const firstBrace = candidate.indexOf('{');
+    const lastBrace = candidate.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      try {
+        parsed = JSON.parse(candidate.slice(firstBrace, lastBrace + 1));
+      } catch {
+        // 保持下方统一报错
+      }
+    }
   }
+
   if (!isRecord(parsed)) {
-    throw new Error(`生成结果不是合法 JSON,无法出题(原文前 200 字):${stripped.slice(0, 200)}`);
+    const preview = (candidate || raw.trim()).slice(0, 200);
+    throw new Error(`生成结果不是合法 JSON,无法出题(原文前 200 字):${preview}`);
   }
   return parsed;
 }

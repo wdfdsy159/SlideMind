@@ -38,8 +38,8 @@ export interface AddDocumentInput {
   blob: Blob;
   /** 封面缩略图 dataURL(JPEG Base64) */
   thumbnail: string;
-  /** 文件类型:默认 pdf,兼容 docx */
-  fileType?: 'pdf' | 'docx';
+  /** 文件类型:默认 pdf,兼容 docx / pptx */
+  fileType?: 'pdf' | 'docx' | 'pptx';
   /** 可选:加密 PDF 的打开密码(仅本地保存,便于自动重开) */
   password?: string;
   /** 可选:原始文件字节的 SHA-256 指纹 */

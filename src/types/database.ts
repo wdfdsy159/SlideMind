@@ -27,8 +27,8 @@ export interface DocumentRecord {
   updatedAt: number;
   /** AI 全本分析状态 */
   analysisStatus: AnalysisStatus;
-  /** 文件类型:默认为 pdf,兼容 Word (.docx) 文档 */
-  fileType?: 'pdf' | 'docx';
+  /** 文件类型:默认为 pdf,兼容 Word (.docx) 与 PowerPoint (.pptx) 文档 */
+  fileType?: 'pdf' | 'docx' | 'pptx';
   /** 自定义拖拽排序权重(升序;未设置时按 addedAt 倒序排在最前) */
   sortOrder?: number;
   /** 所属分类夹 id(未设置时为未分类) */

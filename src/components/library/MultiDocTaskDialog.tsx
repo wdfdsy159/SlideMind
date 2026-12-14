@@ -225,7 +225,7 @@ export default function MultiDocTaskDialog({ open, docs, onClose }: MultiDocTask
               title={activeDocs.map((d) => d.name).join('、')}
             >
               已关联 {activeDocs.length} 份文档：
-              {activeDocs.map((d) => d.name.replace(/\.(pdf|docx)$/i, '')).join(' · ')}
+              {activeDocs.map((d) => d.name.replace(/\.(pdf|docx|pptx)$/i, '')).join(' · ')}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">

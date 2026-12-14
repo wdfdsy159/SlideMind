@@ -21,6 +21,7 @@ import { ApiError, classifyApiError, streamChatCompletion } from '../api/client'
 import { buildFullBookContext, extractAllPageTexts } from '../pdf/extract';
 import { openPdfFromBlob, renderPageThumbnail } from '../pdf/render';
 import { isDocxFile, parseDocxBlob } from '../docx/docx';
+import { isPptxFile } from '../pptx/isPptx';
 import { createStreamThrottler } from '../streamThrottle';
 import { buildAnalysisMessages, MAX_SCANNED_PAGE_IMAGES } from './prompt';
 
@@ -151,6 +152,7 @@ export async function startDocAnalysis(
     };
 
     const isDocx = doc.fileType === 'docx' || isDocxFile({ name: doc.name });
+    const isPptx = doc.fileType === 'pptx' || isPptxFile({ name: doc.name });
 
     let records = await getPageTexts(docId);
     if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
@@ -160,6 +162,14 @@ export async function startDocAnalysis(
         const blobRecord = await getPdfBlob(docId);
         if (!blobRecord?.blob) throw new Error('未找到 DOCX 文件内容');
         const parsed = await parseDocxBlob(blobRecord.blob);
+        if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+        await putPageTexts(docId, parsed.pages);
+        records = await getPageTexts(docId);
+      } else if (isPptx) {
+        const blobRecord = await getPdfBlob(docId);
+        if (!blobRecord?.blob) throw new Error('未找到 PPTX 文件内容');
+        const { parsePptxBlob } = await import('../pptx/pptx');
+        const parsed = await parsePptxBlob(blobRecord.blob);
         if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
         await putPageTexts(docId, parsed.pages);
         records = await getPageTexts(docId);
@@ -180,9 +190,10 @@ export async function startDocAnalysis(
       stats: null,
     });
 
-    const scannedPages = isDocx
-      ? []
-      : records.filter((r) => r.needsImage === 1).slice(0, MAX_SCANNED_PAGE_IMAGES);
+    const scannedPages =
+      isDocx || isPptx
+        ? []
+        : records.filter((r) => r.needsImage === 1).slice(0, MAX_SCANNED_PAGE_IMAGES);
     const images = [];
     if (scannedPages.length > 0) {
       const pdf = await ensurePdf();

@@ -73,7 +73,7 @@ const DocumentCard = memo(function DocumentCard({
 }: DocumentCardProps) {
   const articleRef = useRef<HTMLElement>(null);
   const status = STATUS_DOT[doc.analysisStatus];
-  const displayName = doc.name.replace(/\.(pdf|docx)$/i, '');
+  const displayName = doc.name.replace(/\.(pdf|docx|pptx)$/i, '');
 
   const handlePrimaryClick = () => {
     if (suppressClickRef?.current) return;

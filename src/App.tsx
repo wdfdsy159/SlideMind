@@ -17,6 +17,7 @@ import {
 } from './components/common/Icons';
 import { isApiConfigComplete, loadApiConfig } from './lib/api/config';
 import { isDocxFile } from './lib/docx/isDocx';
+import { isPptxFile } from './lib/pptx/isPptx';
 import { dispatchBackStack } from './lib/backStack';
 import {
   ensureBuiltinGuideDoc,
@@ -249,10 +250,11 @@ export default function App() {
       (f) =>
         f.type === 'application/pdf' ||
         f.name.toLowerCase().endsWith('.pdf') ||
-        isDocxFile(f),
+        isDocxFile(f) ||
+        isPptxFile(f),
     );
     if (files.length === 0) {
-      pushToast('请选择 PDF 或 Word (.docx) 格式文档');
+      pushToast('请选择 PDF、Word (.docx) 或 PowerPoint (.pptx) 格式文档');
       if (fileInputRef.current) fileInputRef.current.value = '';
       return;
     }
@@ -263,6 +265,7 @@ export default function App() {
     try {
       for (const f of files) {
         const isDocx = isDocxFile(f);
+        const isPptx = isPptxFile(f);
         try {
           const hash = await computeFileHash(f);
           if (hash) {
@@ -312,6 +315,10 @@ export default function App() {
               const { importDocxBlob } = await import('./lib/docx/docx');
               return importDocxBlob(f.name, f, hash ?? undefined);
             }
+            if (isPptx) {
+              const { importPptxBlob } = await import('./lib/pptx/pptx');
+              return importPptxBlob(f.name, f, hash ?? undefined);
+            }
             return importOnePdf(f.name, f, hash ?? undefined);
           };
 
@@ -331,6 +338,8 @@ export default function App() {
           let reason: string;
           if (isDocx) {
             reason = e instanceof Error ? e.message : 'DOCX 文件解析失败';
+          } else if (isPptx) {
+            reason = e instanceof Error ? e.message : 'PPTX 文件解析失败';
           } else {
             const { classifyPdfOpenError } = await import('./lib/pdf/render');
             reason = classifyPdfOpenError(e);
@@ -584,7 +593,7 @@ export default function App() {
                 onClick={() => fileInputRef.current?.click()}
                 disabled={pendingImports > 0}
                 aria-label={pendingImports > 0 ? `正在导入 ${pendingImports} 份文档` : '导入文档'}
-                title={pendingImports > 0 ? `正在导入 (${pendingImports})` : '导入 PDF / Word 文档'}
+                title={pendingImports > 0 ? `正在导入 (${pendingImports})` : '导入 PDF / Word / PPT 文档'}
                 className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-900 text-white shadow-xs transition-all duration-200 hover:bg-slate-800 active:scale-[0.95] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-slate-950 dark:hover:bg-slate-200"
               >
                 <IconPlus size={17} className={pendingImports > 0 ? 'animate-spin' : ''} />
@@ -600,7 +609,7 @@ export default function App() {
           <input
             ref={fileInputRef}
             type="file"
-            accept="application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            accept="application/pdf,.pdf,.docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation"
             multiple
             className="hidden"
             onChange={(e) => void handleFilesSelected(e.target.files)}
@@ -672,7 +681,7 @@ export default function App() {
               <IconUpload size={22} />
             </span>
             <p className="text-sm font-medium text-slate-900 dark:text-white">
-              松开即可导入 PDF / Word 文档
+              松开即可导入 PDF / Word / PPT 文档
             </p>
           </div>
         </div>

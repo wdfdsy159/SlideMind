@@ -25,6 +25,7 @@ import type { Annotation, SnapshotRecord } from '../../types/database';
 import { classifyPdfOpenError, openPdfFromBlob, PdfPasswordError } from '../../lib/pdf/render';
 import { cropCanvasRegion, cropDomElementRegion } from '../../lib/pdf/crop';
 import { isDocxFile } from '../../lib/docx/isDocx';
+import { isPptxFile } from '../../lib/pptx/isPptx';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useTheme } from '../../hooks/useTheme';
 import { useFullBookAnalysis } from '../../hooks/useFullBookAnalysis';
@@ -42,6 +43,7 @@ import type { PendingSelection } from '../ai/SelectionTab';
 import { IconAlert, IconLock } from '../common/Icons';
 
 const DocxViewer = lazy(() => import('./DocxViewer'));
+const PptxViewer = lazy(() => import('./PptxViewer'));
 const PageThumbnailSidebar = lazy(() => import('./PageThumbnailSidebar'));
 
 const LAST_PAGE_KEY_PREFIX = 'slidemind.page.';
@@ -106,6 +108,8 @@ export default function ReaderView({
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [docxBlob, setDocxBlob] = useState<Blob | null>(null);
   const [docxPageCount, setDocxPageCount] = useState<number | null>(null);
+  const [pptxBlob, setPptxBlob] = useState<Blob | null>(null);
+  const [pptxPageCount, setPptxPageCount] = useState<number | null>(null);
   const [openError, setOpenError] = useState('');
   const [passwordNeeded, setPasswordNeeded] = useState<{ wrong: boolean; attempts: number } | null>(
     null,
@@ -157,8 +161,9 @@ export default function ReaderView({
   /** 闪卡:当前文档卡片条数(工具栏角标) */
   const cardCount = useLiveQuery(() => countCardsByDoc(docId), [docId]) ?? 0;
   const currentRotation = pageRotations[pageNumber] ?? 0;
+  const isDomDoc = docxBlob !== null || pptxBlob !== null;
   /** 批注工具禁用条件:PDF 旋转页暂不支持 */
-  const annotationDisabled = docxBlob === null && currentRotation !== 0;
+  const annotationDisabled = !isDomDoc && currentRotation !== 0;
   const [paperInverted, setPaperInverted] = useState(() => {
     try {
       return localStorage.getItem(PAPER_INVERT_KEY) === '1';
@@ -214,7 +219,7 @@ export default function ReaderView({
   const scaleRef = useRef(scale);
   scaleRef.current = scale;
 
-  const totalPages = docxPageCount ?? doc?.pageCount ?? pdf?.numPages ?? 1;
+  const totalPages = docxPageCount ?? pptxPageCount ?? doc?.pageCount ?? pdf?.numPages ?? 1;
   const totalPagesRef = useRef(totalPages);
   totalPagesRef.current = totalPages;
 
@@ -275,7 +280,7 @@ export default function ReaderView({
 
   // PDF 首屏目标页真实绘制完成后淡出快照并卸载
   const shouldFadeOutSnapshot =
-    pdfFirstPagePainted || docxBlob !== null || passwordNeeded !== null || Boolean(openError);
+    pdfFirstPagePainted || isDomDoc || passwordNeeded !== null || Boolean(openError);
   useEffect(() => {
     if (!entrySnapshot || !shouldFadeOutSnapshot) return;
     const timer = window.setTimeout(() => {
@@ -465,6 +470,8 @@ export default function ReaderView({
       setPdf(null);
       setDocxBlob(null);
       setDocxPageCount(null);
+      setPptxBlob(null);
+      setPptxPageCount(null);
       setOpenError('');
       setPasswordNeeded(null);
       setPageNumber(savedPos?.page ?? 1);
@@ -499,6 +506,14 @@ export default function ReaderView({
         if (isDocx) {
           hasOpenedDocRef.current = true;
           setDocxBlob(record.blob);
+          return;
+        }
+        const isPptx =
+          docRecord?.fileType === 'pptx' ||
+          (docRecord?.name ? isPptxFile({ name: docRecord.name }) : false);
+        if (isPptx) {
+          hasOpenedDocRef.current = true;
+          setPptxBlob(record.blob);
           return;
         }
         const opened = await openPdfFromBlob(record.blob, docRecord?.password);
@@ -630,7 +645,7 @@ export default function ReaderView({
 
     const originInfo = sidebarResizeOriginRef.current ?? { isFitMode: true, ratioToFit: 1 };
     const curFit = Math.min(Math.max((targetPaneWidth - 48) / baseWidth, 0.4), 2.5);
-    const maxAllowed = docxBlob !== null ? 3 : 4;
+    const maxAllowed = isDomDoc ? 3 : 4;
     const rawTargetScale = originInfo.isFitMode
       ? curFit
       : Math.min(maxAllowed, Math.max(0.4, curFit * originInfo.ratioToFit));
@@ -807,7 +822,7 @@ export default function ReaderView({
         sidebarTimerRef.current = null;
       }
     };
-  }, [sidebarAnimPhase, isWide, docxBlob, clearToolbarTransforms]);
+  }, [sidebarAnimPhase, isWide, isDomDoc, clearToolbarTransforms]);
 
   const handlePageBaseSize = useCallback(
     (baseWidth: number) => {
@@ -925,12 +940,12 @@ export default function ReaderView({
   useEffect(() => {
     if (
       (tool === 'highlight' || tool === 'ink' || tool === 'eraser') &&
-      docxBlob === null &&
+      !isDomDoc &&
       currentRotation !== 0
     ) {
       setAnnotationHint('该页已旋转，批注暂不支持（v1 只支持未旋转页面）');
     }
-  }, [tool, currentRotation, docxBlob]);
+  }, [tool, currentRotation, isDomDoc]);
 
   // 批注提示 3 秒后自动收起
   useEffect(() => {
@@ -1040,7 +1055,7 @@ export default function ReaderView({
           rightGroupRef={toolbarRightRef}
         />
 
-        {docxBlob !== null ? (
+        {isDomDoc ? (
           <div className="relative flex min-h-0 flex-1 overflow-hidden">
             <Suspense
               fallback={
@@ -1049,39 +1064,75 @@ export default function ReaderView({
                 </div>
               }
             >
-              <DocxViewer
-                docId={docId}
-                blob={docxBlob}
-                scale={scale}
-                scaleReady={scaleReady}
-                totalPages={totalPages}
-                pageNumber={pageNumber}
-                initialScrollRatio={initialScrollRatio}
-                jumpRequest={jumpRequest}
-                paperInverted={paperInverted}
-                tool={tool}
-                highlightColor={highlightColor}
-                inkColor={inkColor}
-                inkStrokeWidth={inkStrokeWidth}
-                eraserSize={eraserSize}
-                flashId={flashAnn?.id ?? null}
-                flashSeq={flashAnn?.seq ?? 0}
-                scrollRef={scrollRef}
-                resizeControllerRef={resizeControllerRef}
-                outlineOpen={thumbnailsOpen}
-                isWide={isWide}
-                onPageChange={setPageNumber}
-                onPageCountChange={setDocxPageCount}
-                onPageBaseSize={handlePageBaseSize}
-                onScrollRatioChange={handleScrollRatioChange}
-                onInitialRestoreDone={handleInitialRestoreDone}
-                onCloseOutline={() => setThumbnailsOpen(false)}
-                onSelectionComplete={(el, rect, extraCss) =>
-                  void handleDocxSelectionComplete(el, rect, extraCss)
-                }
-                onPinchCommit={setScale}
-                onTapAnnotation={handleTapAnnotation}
-              />
+              {docxBlob !== null ? (
+                <DocxViewer
+                  docId={docId}
+                  blob={docxBlob}
+                  scale={scale}
+                  scaleReady={scaleReady}
+                  totalPages={totalPages}
+                  pageNumber={pageNumber}
+                  initialScrollRatio={initialScrollRatio}
+                  jumpRequest={jumpRequest}
+                  paperInverted={paperInverted}
+                  tool={tool}
+                  highlightColor={highlightColor}
+                  inkColor={inkColor}
+                  inkStrokeWidth={inkStrokeWidth}
+                  eraserSize={eraserSize}
+                  flashId={flashAnn?.id ?? null}
+                  flashSeq={flashAnn?.seq ?? 0}
+                  scrollRef={scrollRef}
+                  resizeControllerRef={resizeControllerRef}
+                  outlineOpen={thumbnailsOpen}
+                  isWide={isWide}
+                  onPageChange={setPageNumber}
+                  onPageCountChange={setDocxPageCount}
+                  onPageBaseSize={handlePageBaseSize}
+                  onScrollRatioChange={handleScrollRatioChange}
+                  onInitialRestoreDone={handleInitialRestoreDone}
+                  onCloseOutline={() => setThumbnailsOpen(false)}
+                  onSelectionComplete={(el, rect, extraCss) =>
+                    void handleDocxSelectionComplete(el, rect, extraCss)
+                  }
+                  onPinchCommit={setScale}
+                  onTapAnnotation={handleTapAnnotation}
+                />
+              ) : (
+                <PptxViewer
+                  docId={docId}
+                  blob={pptxBlob!}
+                  scale={scale}
+                  scaleReady={scaleReady}
+                  totalPages={totalPages}
+                  pageNumber={pageNumber}
+                  initialScrollRatio={initialScrollRatio}
+                  jumpRequest={jumpRequest}
+                  paperInverted={paperInverted}
+                  tool={tool}
+                  highlightColor={highlightColor}
+                  inkColor={inkColor}
+                  inkStrokeWidth={inkStrokeWidth}
+                  eraserSize={eraserSize}
+                  flashId={flashAnn?.id ?? null}
+                  flashSeq={flashAnn?.seq ?? 0}
+                  scrollRef={scrollRef}
+                  resizeControllerRef={resizeControllerRef}
+                  outlineOpen={thumbnailsOpen}
+                  isWide={isWide}
+                  onPageChange={setPageNumber}
+                  onPageCountChange={setPptxPageCount}
+                  onPageBaseSize={handlePageBaseSize}
+                  onScrollRatioChange={handleScrollRatioChange}
+                  onInitialRestoreDone={handleInitialRestoreDone}
+                  onCloseOutline={() => setThumbnailsOpen(false)}
+                  onSelectionComplete={(el, rect, extraCss) =>
+                    void handleDocxSelectionComplete(el, rect, extraCss)
+                  }
+                  onPinchCommit={setScale}
+                  onTapAnnotation={handleTapAnnotation}
+                />
+              )}
             </Suspense>
             <FloatingToolbar
               tool={tool}
